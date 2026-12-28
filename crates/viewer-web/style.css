@@ -53,6 +53,16 @@ button {
 
 .fingerprint { margin-top: 12px; color: var(--muted); font-family: monospace; }
 
+.banner {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #2a2416;
+  color: #e8c97a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 #remote-video {
   width: 100%;
   border-radius: 10px;
