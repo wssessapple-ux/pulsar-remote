@@ -1,11 +1,10 @@
-//! Pulsar Broker（骨架）。
-//!
-//! 可选自建信令服务：维护配对码到 Agent 的临时映射，交换 SDP/ICE。
-//! 不保存账号、不接触媒体明文；中继仅转发 DTLS-SRTP 密文。
+//! Pulsar Broker 可执行入口。
 
-use pulsar_shared::FrameRate;
+use pulsar_broker::PairingRegistry;
 
 fn main() {
-    let _default_fps = FrameRate::default();
-    tracing::info!("pulsar-broker 骨架已启动（信令映射与中继待实现）");
+    tracing::info!("pulsar-broker 启动（信令网络传输待接入）");
+    // 注册表在后续接入 WebSocket/信令通道后由会话持有。
+    let _registry = PairingRegistry::default();
+    tracing::info!("配对码 TTL 默认 120s，过期自动清理；Broker 不接触媒体明文");
 }

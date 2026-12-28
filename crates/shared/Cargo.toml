@@ -8,3 +8,5 @@ description = "共享协议类型：配对、身份指纹、输入事件、编�
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+rand = "0.8"

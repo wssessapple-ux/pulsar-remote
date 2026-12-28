@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "可选自建信令/中继：配对码映射、SDP/ICE 交换，只转发密文"
 
+[lib]
+name = "pulsar_broker"
+path = "src/lib.rs"
+
 [[bin]]
 name = "pulsar-broker"
 path = "src/main.rs"
