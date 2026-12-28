@@ -1,0 +1,10 @@
+[package]
+name = "pulsar-shared"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "共享协议类型：配对、身份指纹、输入事件、编码与会话参数"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

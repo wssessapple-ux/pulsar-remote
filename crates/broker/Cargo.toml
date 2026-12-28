@@ -1,0 +1,15 @@
+[package]
+name = "pulsar-broker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "可选自建信令/中继：配对码映射、SDP/ICE 交换，只转发密文"
+
+[[bin]]
+name = "pulsar-broker"
+path = "src/main.rs"
+
+[dependencies]
+pulsar-shared = { path = "../shared" }
+tracing = "0.1"

@@ -1,0 +1,15 @@
+[package]
+name = "pulsar-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "被控端：轻量 Rust 桌面 Agent，负责采集、编码、输入注入与本地授权"
+
+[[bin]]
+name = "pulsar-agent"
+path = "src/main.rs"
+
+[dependencies]
+pulsar-shared = { path = "../shared" }
+tracing = "0.1"
