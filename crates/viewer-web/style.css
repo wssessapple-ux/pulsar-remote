@@ -1,0 +1,68 @@
+:root {
+  color-scheme: dark;
+  --bg: #0e1116;
+  --panel: #171c24;
+  --text: #e6e9ef;
+  --muted: #9aa3b2;
+  --accent: #4c8dff;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+#pairing-panel, #stream-panel {
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 24px;
+}
+
+label { display: block; margin: 12px 0 6px; color: var(--muted); }
+
+input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #2a313d;
+  background: #10141b;
+  color: var(--text);
+  font-size: 16px;
+}
+
+button {
+  margin-top: 16px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.fingerprint { margin-top: 12px; color: var(--muted); font-family: monospace; }
+
+#remote-video {
+  width: 100%;
+  border-radius: 10px;
+  background: #000;
+}
+
+#status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+  color: var(--muted);
+}

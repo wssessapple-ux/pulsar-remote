@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pulsar Viewer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="app">
+    <section id="pairing-panel">
+      <h1>Pulsar</h1>
+      <p>免账号 · 自托管 · WebRTC 直连</p>
+      <label for="code">配对码</label>
+      <input id="code" type="text" inputmode="text" autocomplete="off" placeholder="输入被控端配对码" />
+      <button id="connect-btn">连接</button>
+      <p id="fingerprint" class="fingerprint" hidden></p>
+    </section>
+    <section id="stream-panel" hidden>
+      <video id="remote-video" autoplay playsinline></video>
+      <div id="status-bar">
+        <span id="stats">未连接</span>
+        <button id="disconnect-btn">断开</button>
+      </div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
