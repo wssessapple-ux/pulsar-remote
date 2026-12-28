@@ -1,0 +1,16 @@
+# 构建产物
+/target/
+**/*.pdb
+**/*.exe
+**/*.dll
+**/*.so
+**/*.dylib
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# 本地临时
+*.log
+.tmp/
