@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/shared",
+    "crates/agent",
+    "crates/broker",
+]
+
+# viewer-web 是纯静态前端，不属于 Cargo crate。
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+overflow-checks = false
+
+# 体积门禁目标（CI 里再硬校验）：Agent 单 exe 先红线 20MB，后续收紧。
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
