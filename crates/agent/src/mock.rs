@@ -2,7 +2,7 @@
 //!
 //! 先把采集→编码→渲染→注入链路跑通，避免真机调试一开始就踩画面递归。
 
-use crate::platform::{CaptureBackend, EncodedChunk, EncodeBackend, Frame, InputBackend};
+use crate::platform::{CaptureBackend, EncodeBackend, EncodedChunk, Frame, InputBackend};
 use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
 
 /// 模拟采集源：输出固定尺寸的测试帧，帧号自增。

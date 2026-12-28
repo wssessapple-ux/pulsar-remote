@@ -3,7 +3,7 @@
 //! 真机采集（Graphics Capture / DXGI Duplication）、MF 硬件编码、SendInput 注入
 //! 在后续里程碑落地；当前接口位先接好，编排层通过 trait 调用。
 
-use super::{CaptureBackend, EncodedChunk, EncodeBackend, Frame, InputBackend};
+use super::{CaptureBackend, EncodeBackend, EncodedChunk, Frame, InputBackend};
 use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
 
 #[derive(Default)]
@@ -33,6 +33,8 @@ pub struct WindowsInput;
 
 impl InputBackend for WindowsInput {
     fn inject(&mut self, _event: InputEvent) -> Result<(), PulsarError> {
-        Err(PulsarError::Platform("Windows 输入注入后端待实现".to_string()))
+        Err(PulsarError::Platform(
+            "Windows 输入注入后端待实现".to_string(),
+        ))
     }
 }

@@ -76,7 +76,10 @@ impl PairingRegistry {
         session: SessionConfig,
     ) -> Result<IdentityFingerprint, PulsarError> {
         self.purge_expired();
-        let entry = self.entries.get_mut(&code.0).ok_or(PulsarError::PairingNotFound)?;
+        let entry = self
+            .entries
+            .get_mut(&code.0)
+            .ok_or(PulsarError::PairingNotFound)?;
         entry.agent_fingerprint = Some(agent_fingerprint);
         entry.session = Some(session);
         Ok(entry.viewer_fingerprint.clone())
@@ -169,7 +172,10 @@ mod tests {
 
     #[test]
     fn default_session_codec_is_h264() {
-        assert_eq!(SessionConfig::default().codec, pulsar_shared::VideoCodec::H264);
+        assert_eq!(
+            SessionConfig::default().codec,
+            pulsar_shared::VideoCodec::H264
+        );
         assert_eq!(FrameRate::default().as_fps(), 60);
     }
 }

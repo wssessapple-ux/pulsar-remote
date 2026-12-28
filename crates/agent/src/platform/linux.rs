@@ -3,7 +3,7 @@
 //! 计划采集 PipeWire/X11、编码 VA-API/NVENC、注入 uinput/ydotool；
 //! 当前仅接好 trait 接口，不实现采集/编码/注入。
 
-use super::{CaptureBackend, EncodedChunk, EncodeBackend, Frame, InputBackend};
+use super::{CaptureBackend, EncodeBackend, EncodedChunk, Frame, InputBackend};
 use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
 
 #[derive(Default)]
@@ -33,6 +33,8 @@ pub struct LinuxInput;
 
 impl InputBackend for LinuxInput {
     fn inject(&mut self, _event: InputEvent) -> Result<(), PulsarError> {
-        Err(PulsarError::Platform("Linux 输入注入后端待实现".to_string()))
+        Err(PulsarError::Platform(
+            "Linux 输入注入后端待实现".to_string(),
+        ))
     }
 }

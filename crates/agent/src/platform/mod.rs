@@ -63,9 +63,9 @@ impl InputBackend for UnsupportedPlatform {
     }
 }
 
-pub mod win;
 pub mod linux;
 pub mod macos;
+pub mod win;
 
 /// 按目标平台选择占位后端；真机后端在对应平台模块落地。
 pub fn default_capture() -> Box<dyn CaptureBackend> {

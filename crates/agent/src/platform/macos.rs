@@ -3,7 +3,7 @@
 //! 计划采集 CGDisplayStream、编码 VideoToolbox、注入 CGEvent；
 //! 辅助功能/录屏授权需单独申请。当前仅接好 trait 接口。
 
-use super::{CaptureBackend, EncodedChunk, EncodeBackend, Frame, InputBackend};
+use super::{CaptureBackend, EncodeBackend, EncodedChunk, Frame, InputBackend};
 use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
 
 #[derive(Default)]
@@ -33,6 +33,8 @@ pub struct MacosInput;
 
 impl InputBackend for MacosInput {
     fn inject(&mut self, _event: InputEvent) -> Result<(), PulsarError> {
-        Err(PulsarError::Platform("macOS 输入注入后端待实现".to_string()))
+        Err(PulsarError::Platform(
+            "macOS 输入注入后端待实现".to_string(),
+        ))
     }
 }
