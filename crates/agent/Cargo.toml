@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "被控端：轻量 Rust 桌面 Agent，负责采集、编码、输入注入与本地授权"
 
+[lib]
+name = "pulsar_agent"
+path = "src/lib.rs"
+
 [[bin]]
 name = "pulsar-agent"
 path = "src/main.rs"
