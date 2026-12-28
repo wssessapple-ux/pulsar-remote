@@ -1,0 +1,38 @@
+//! Linux 被控后端占位（V1 落地）。
+//!
+//! 计划采集 PipeWire/X11、编码 VA-API/NVENC、注入 uinput/ydotool；
+//! 当前仅接好 trait 接口，不实现采集/编码/注入。
+
+use super::{CaptureBackend, EncodedChunk, EncodeBackend, Frame, InputBackend};
+use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
+
+#[derive(Default)]
+pub struct LinuxCapture;
+
+impl CaptureBackend for LinuxCapture {
+    fn capture_frame(&mut self) -> Result<Frame, PulsarError> {
+        Err(PulsarError::Platform("Linux 采集后端待实现".to_string()))
+    }
+}
+
+#[derive(Default)]
+pub struct LinuxEncode;
+
+impl EncodeBackend for LinuxEncode {
+    fn encode(&mut self, _frame: &Frame) -> Result<EncodedChunk, PulsarError> {
+        Err(PulsarError::Platform("Linux 编码后端待实现".to_string()))
+    }
+
+    fn preferred_codec(&self) -> VideoCodec {
+        VideoCodec::H264
+    }
+}
+
+#[derive(Default)]
+pub struct LinuxInput;
+
+impl InputBackend for LinuxInput {
+    fn inject(&mut self, _event: InputEvent) -> Result<(), PulsarError> {
+        Err(PulsarError::Platform("Linux 输入注入后端待实现".to_string()))
+    }
+}
