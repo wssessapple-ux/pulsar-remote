@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  verify:
+    name: Fmt / Clippy / Check / Test / Doc
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Check
+        run: cargo check --all-targets
+      - name: Test
+        run: cargo test --all-features
+      - name: Doc
+        run: cargo doc --no-deps
+
+  build-agent-windows:
+    name: Build Agent (Windows release)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release
+        run: cargo build --release -p pulsar-agent
+      - name: Size gate (< 20 MB)
+        shell: pwsh
+        run: |
+          $exe = Get-Item target/release/pulsar-agent.exe
+          $limit = 20MB
+          if ($exe.Length -gt $limit) {
+            Write-Error "Agent exe $($exe.Length) bytes exceeds $limit limit"
+            exit 1
+          }
+          Write-Host ("Agent exe: {0} MB" -f [math]::Round($exe.Length/1MB, 2))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulsar-agent-windows
+          path: target/release/pulsar-agent.exe
+
+  build-broker-linux:
+    name: Build Broker (Linux release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release
+        run: cargo build --release -p pulsar-broker
+      - name: Size gate (< 20 MB)
+        run: |
+          SIZE=$(stat -c%s target/release/pulsar-broker)
+          LIMIT=20971520
+          if [ "$SIZE" -gt "$LIMIT" ]; then
+            echo "broker ${SIZE}B exceeds ${LIMIT}B"
+            exit 1
+          fi
+          echo "broker: $((SIZE/1024)) KB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulsar-broker-linux
+          path: target/release/pulsar-broker
+
+  deny:
+    name: Cargo Deny (advisories / licenses / bans)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  audit:
+    name: Cargo Audit (vulnerabilities)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
