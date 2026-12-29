@@ -6,12 +6,13 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use pulsar_shared::{Role, SignalingMessage};
-use tokio::sync::mpsc::{self, UnboundedSender};
+use tokio::sync::mpsc::UnboundedSender;
 
 /// 对端出站消息通道：Broker 收到对端报文后通过它写给 WebSocket 连接。
 pub type PeerTx = UnboundedSender<Vec<u8>>;
 
 /// 单个配对房间：一对 Agent / Viewer 槽位。
+#[derive(Debug)]
 struct Room {
     agent: Option<PeerTx>,
     viewer: Option<PeerTx>,
@@ -172,8 +173,8 @@ mod tests {
     async fn register_two_roles_and_forward() {
         let hub = SignalingHub::default();
         let code = "TESTCODE";
-        let (agent_tx, mut agent_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-        let (viewer_tx, mut viewer_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (agent_tx, mut agent_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (viewer_tx, mut viewer_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
 
         hub.register(code, Role::Agent, agent_tx).await.unwrap();
         hub.register(code, Role::Viewer, viewer_tx).await.unwrap();
@@ -194,8 +195,8 @@ mod tests {
     async fn duplicate_slot_is_rejected() {
         let hub = SignalingHub::default();
         let code = "DUP";
-        let (tx1, _) = mpsc::unbounded_channel::<Vec<u8>>();
-        let (tx2, _) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (tx1, _) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (tx2, _) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         hub.register(code, Role::Agent, tx1).await.unwrap();
         assert!(hub.register(code, Role::Agent, tx2).await.is_err());
     }
@@ -204,8 +205,8 @@ mod tests {
     async fn leave_removes_empty_room() {
         let hub = SignalingHub::default();
         let code = "LEAVE";
-        let (agent_tx, _) = mpsc::unbounded_channel::<Vec<u8>>();
-        let (viewer_tx, _) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (agent_tx, _) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (viewer_tx, _) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         hub.register(code, Role::Agent, agent_tx).await.unwrap();
         hub.register(code, Role::Viewer, viewer_tx).await.unwrap();
         hub.leave(code, Role::Agent).await;
@@ -218,7 +219,7 @@ mod tests {
     async fn forward_to_absent_peer_fails() {
         let hub = SignalingHub::default();
         let code = "ONE";
-        let (tx, _) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (tx, _) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         hub.register(code, Role::Agent, tx).await.unwrap();
         assert!(hub.forward(code, Role::Agent, &request()).is_err());
     }

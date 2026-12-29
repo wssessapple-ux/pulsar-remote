@@ -62,11 +62,14 @@ async fn handle(stream: TcpStream, hub: Arc<SignalingHub>) -> Result<(), Connect
     let mut path = String::new();
     let mut query = String::new();
 
-    let ws: WebSocketStream<TcpStream> = accept_hdr_async(stream, |req: &Request<()>| {
-        path = req.uri().path().to_string();
-        query = req.uri().query().unwrap_or_default().to_string();
-        Ok::<_, tokio_tungstenite::tungstenite::Error>(Response::new(()))
-    })
+    let ws: WebSocketStream<TcpStream> = accept_hdr_async(
+        stream,
+        |req: &Request<()>, resp: Response<()>| {
+            path = req.uri().path().to_string();
+            query = req.uri().query().unwrap_or_default().to_string();
+            Ok::<_, tokio_tungstenite::tungstenite::http::Response<Option<String>>>(resp)
+        },
+    )
     .await?;
 
     let (role, code) = parse_endpoint(&path, &query)?;
