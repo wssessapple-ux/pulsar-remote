@@ -28,6 +28,12 @@ impl ListenAddr {
     }
 }
 
+/// 默认 STUN 服务器列表；跨设备打洞兜底，自建 TURN 中继后续在配置/环境变量接入。
+pub const DEFAULT_STUN_URLS: &[&str] = &[
+    "stun:stun.l.google.com:19302",
+    "stun:stun1.l.google.com:19302",
+];
+
 /// Agent 启动配置。
 #[derive(Clone, Debug)]
 pub struct AgentConfig {
@@ -37,6 +43,8 @@ pub struct AgentConfig {
     pub mock_source: bool,
     /// 是否建立 WebRTC PeerConnection；纯信令回环测试可关闭。
     pub webrtc: bool,
+    /// ICE 服务器（STUN/TURN）URL 列表；空列表表示仅 host 候选。
+    pub ice_servers: Vec<String>,
     /// 会话媒体参数。
     pub session: SessionConfig,
 }
@@ -47,6 +55,7 @@ impl Default for AgentConfig {
             listen: ListenAddr::Loopback,
             mock_source: true,
             webrtc: true,
+            ice_servers: DEFAULT_STUN_URLS.iter().map(|s| s.to_string()).collect(),
             session: SessionConfig::default(),
         }
     }
