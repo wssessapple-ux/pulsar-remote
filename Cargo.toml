@@ -21,6 +21,7 @@ overflow-checks = false
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-# 许可证为 MIT-NC（MIT + 非商业限制），非 SPDX 标准标识，
-# 因此各 crate 用 license-file 指向根目录 LICENSE，而不是写 license = "..."
+# 许可证为 MITNC-1.1（MIT + No Capture，自定义 SPDX: LicenseRef-MITNC-1.1），
+# 非标准 SPDX 标识，因此各 crate 用 license-file 指向根目录 LICENSE，
+# 而不是写 license = "..."（Cargo 中二者互斥）
 rust-version = "1.80"

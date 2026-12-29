@@ -17,7 +17,7 @@ allow = [
     "Unicode-3.0",
 ]
 confidence-threshold = 0.9
-# 本仓自身是 MIT-NC（非 SPDX 标识，走 license-file），且 publish = false，
+# 本仓自身是 MITNC-1.1（自定义 SPDX 标识，走 license-file），且 publish = false，
 # 不对自己的工作区成员做许可证判定，只守第三方依赖
 private = { ignore = true }
 
