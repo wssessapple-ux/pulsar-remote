@@ -185,8 +185,36 @@ pub enum MouseButton {
 // 信令消息
 // ---------------------------------------------------------------------------
 
+/// 单条信令消息的体积上限（整帧 JSON），超出直接拒判，避免大包打爆信令通道。
+pub const MAX_WIRE_BYTES: usize = 131_072;
+const MAX_SDP_LEN: usize = 65_536;
+const MAX_ICE_LEN: usize = 8_192;
+const MAX_REASON_LEN: usize = 256;
+const MAX_FINGERPRINT_LEN: usize = 256;
+
+/// 信令错误类型，随 `Error` 报文对端回传。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalErrorCode {
+    /// 配对码不存在或已过期。
+    PairingNotFound,
+    /// 被控端拒绝接入。
+    PairingRejected,
+    /// 能力协商失败。
+    NegotiationFailed,
+    /// 报文格式非法。
+    ProtocolError,
+    /// 会话已关闭。
+    SessionClosed,
+    /// 房间槽位已满（该角色已接入）。
+    RoomFull,
+}
+
 /// 信令层消息（Broker 只路由，不解密媒体流）。
+///
+/// 序列化后带 `kind` 标签，便于浏览器与 Rust 端共用同一套报文形状。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SignalingMessage {
     /// Viewer 凭配对码请求接入 Agent。
     PairingRequest {
@@ -200,12 +228,67 @@ pub enum SignalingMessage {
     },
     /// Agent 拒绝接入。
     PairingRejected { reason: String },
-    /// SDP 协商。
-    SessionDescription { sdp: String },
-    /// ICE 候选交换。
+    /// Agent → Viewer 的 Offer（SDP 提议）。
+    Offer { sdp: String },
+    /// Viewer → Agent 的 Answer（SDP 应答）。
+    Answer { sdp: String },
+    /// ICE 候选交换（双向）。
     IceCandidate { candidate: String },
     /// 主动挂断/断开。
-    Bye,
+    Bye { reason: String },
+    /// 信令错误通知。
+    Error {
+        code: SignalErrorCode,
+        message: String,
+    },
+}
+
+fn check_len(value: &str, max: usize, field: &str) -> Result<(), PulsarError> {
+    if value.len() > max {
+        return Err(PulsarError::Session(format!(
+            "{field} 超长：{} > {max}",
+            value.len()
+        )));
+    }
+    Ok(())
+}
+
+impl SignalingMessage {
+    /// 校验报文字段长度与合法性，超限返回会话错误。
+    pub fn validate(&self) -> Result<(), PulsarError> {
+        match self {
+            Self::PairingRequest {
+                viewer_fingerprint, ..
+            } => check_len(viewer_fingerprint.as_str(), MAX_FINGERPRINT_LEN, "fingerprint"),
+            Self::PairingApproved {
+                agent_fingerprint, ..
+            } => check_len(agent_fingerprint.as_str(), MAX_FINGERPRINT_LEN, "fingerprint"),
+            Self::PairingRejected { reason } | Self::Bye { reason } => {
+                check_len(reason, MAX_REASON_LEN, "reason")
+            }
+            Self::Offer { sdp } | Self::Answer { sdp } => check_len(sdp, MAX_SDP_LEN, "sdp"),
+            Self::IceCandidate { candidate } => {
+                check_len(candidate, MAX_ICE_LEN, "ice candidate")
+            }
+            Self::Error { message, .. } => check_len(message, MAX_REASON_LEN, "error message"),
+        }
+    }
+
+    /// 序列化为 JSON 字节（用于 WebSocket 文本帧）。
+    pub fn to_json(&self) -> Result<Vec<u8>, PulsarError> {
+        serde_json::to_vec(self).map_err(|e| PulsarError::Session(e.to_string()))
+    }
+
+    /// 从 JSON 字节反序列化。
+    pub fn from_json(bytes: &[u8]) -> Result<Self, PulsarError> {
+        if bytes.len() > MAX_WIRE_BYTES {
+            return Err(PulsarError::Session(format!(
+                "信令帧超长：{} > {MAX_WIRE_BYTES}",
+                bytes.len()
+            )));
+        }
+        serde_json::from_slice(bytes).map_err(|e| PulsarError::Session(e.to_string()))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -303,5 +386,69 @@ mod tests {
         let session = SessionConfig::default();
         assert_eq!(session.codec, VideoCodec::H264);
         assert_eq!(session.fps.as_fps(), 60);
+    }
+
+    #[test]
+    fn signaling_message_roundtrips_json() {
+        let messages = [
+            SignalingMessage::PairingRequest {
+                code: PairingCode::generate(),
+                viewer_fingerprint: IdentityFingerprint::new("viewer-fp".to_string()),
+            },
+            SignalingMessage::PairingApproved {
+                agent_fingerprint: IdentityFingerprint::new("agent-fp".to_string()),
+                session: SessionConfig::default(),
+            },
+            SignalingMessage::PairingRejected {
+                reason: "用户未确认".to_string(),
+            },
+            SignalingMessage::Offer {
+                sdp: "v=0\r\no=- 1 1 IN IP4 127.0.0.1".to_string(),
+            },
+            SignalingMessage::Answer {
+                sdp: "v=0\r\no=- 2 1 IN IP4 127.0.0.1".to_string(),
+            },
+            SignalingMessage::IceCandidate {
+                candidate: "candidate:1 1 udp 2122260223 127.0.0.1 54000 typ host".to_string(),
+            },
+            SignalingMessage::Bye {
+                reason: "挂断".to_string(),
+            },
+            SignalingMessage::Error {
+                code: SignalErrorCode::RoomFull,
+                message: "房间已占用".to_string(),
+            },
+        ];
+
+        for msg in messages {
+            msg.validate().unwrap();
+            let bytes = msg.to_json().unwrap();
+            assert!(bytes.len() <= MAX_WIRE_BYTES);
+            let restored = SignalingMessage::from_json(&bytes).unwrap();
+            assert_eq!(msg, restored);
+        }
+    }
+
+    #[test]
+    fn signaling_frame_rejects_oversized_sdp() {
+        let msg = SignalingMessage::Offer {
+            sdp: "x".repeat(MAX_SDP_LEN + 1),
+        };
+        assert!(msg.validate().is_err());
+    }
+
+    #[test]
+    fn signaling_message_rejects_garbage_json() {
+        assert!(SignalingMessage::from_json(b"not-json").is_err());
+        assert!(SignalingMessage::from_json(&vec![b'x'; MAX_WIRE_BYTES + 1]).is_err());
+    }
+
+    #[test]
+    fn signaling_json_carries_kind_tag() {
+        let msg = SignalingMessage::Answer {
+            sdp: "v=0".to_string(),
+        };
+        let json = serde_json::to_value(&msg).unwrap();
+        assert_eq!(json["kind"], "answer");
     }
 }

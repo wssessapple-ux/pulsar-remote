@@ -1,10 +1,12 @@
-//! Pulsar Broker 信令注册表（纯逻辑，不含网络传输）。
-//!
-//! 维护配对码到会话的临时映射：配对码一次性、短 TTL，过期自动清理。
-//! Broker 只路由信令，不保存账号、不接触媒体明文。
+//! Pulsar Broker：配对码临时映射、信令路由、候选交换；Broker 只路由信令，不保存账号、不接触媒体明文。
+
+pub mod hub;
+pub mod server;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+pub use hub::{HubError, SignalingHub};
 
 use pulsar_shared::{IdentityFingerprint, PairingCode, PulsarError, SessionConfig};
 
