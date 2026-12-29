@@ -83,23 +83,16 @@ impl SignalingHub {
     }
 
     /// 某角色接入房间，占用对应槽位。槽位已占用则拒绝。
-    pub async fn register(
-        &self,
-        code: &str,
-        role: Role,
-        tx: PeerTx,
-    ) -> Result<(), HubError> {
+    pub async fn register(&self, code: &str, role: Role, tx: PeerTx) -> Result<(), HubError> {
         let mut rooms = self.rooms.lock().await;
         self.purge_expired_locked(&mut rooms);
 
-        let room = rooms
-            .entry(code.to_string())
-            .or_insert_with(|| Room {
-                agent: None,
-                viewer: None,
-                created_at: Instant::now(),
-                ttl: self.ttl,
-            });
+        let room = rooms.entry(code.to_string()).or_insert_with(|| Room {
+            agent: None,
+            viewer: None,
+            created_at: Instant::now(),
+            ttl: self.ttl,
+        });
 
         let slot = room.slot_mut(role);
         if slot.is_some() {
@@ -116,7 +109,8 @@ impl SignalingHub {
         from: Role,
         msg: &SignalingMessage,
     ) -> Result<(), HubError> {
-        msg.validate().map_err(|e| HubError::InvalidMessage(e.to_string()))?;
+        msg.validate()
+            .map_err(|e| HubError::InvalidMessage(e.to_string()))?;
 
         let rooms = self.rooms.lock().await;
         let room = rooms.get(code).ok_or(HubError::NotFound)?;
@@ -155,6 +149,11 @@ impl SignalingHub {
     pub async fn len(&self) -> usize {
         self.rooms.lock().await.len()
     }
+
+    /// 是否没有任何房间。
+    pub async fn is_empty(&self) -> bool {
+        self.rooms.lock().await.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -184,7 +183,9 @@ mod tests {
         let msg = SignalingMessage::from_json(&bytes).unwrap();
         assert!(matches!(msg, SignalingMessage::PairingRequest { .. }));
 
-        let offer = SignalingMessage::Offer { sdp: "v=0".to_string() };
+        let offer = SignalingMessage::Offer {
+            sdp: "v=0".to_string(),
+        };
         hub.forward(code, Role::Agent, &offer).await.unwrap();
         let bytes = viewer_rx.recv().await.unwrap();
         let msg = SignalingMessage::from_json(&bytes).unwrap();
@@ -221,6 +222,6 @@ mod tests {
         let code = "ONE";
         let (tx, _) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         hub.register(code, Role::Agent, tx).await.unwrap();
-        assert!(hub.forward(code, Role::Agent, &request()).is_err());
+        assert!(hub.forward(code, Role::Agent, &request()).await.is_err());
     }
 }

@@ -8,11 +8,11 @@ use futures_util::{SinkExt, StreamExt};
 use pulsar_broker::server;
 use pulsar_broker::SignalingHub;
 use pulsar_shared::{IdentityFingerprint, PairingCode, SessionConfig, SignalingMessage};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{connect_async, WebSocketStream};
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
-type Ws = WebSocketStream<tokio::net::TcpStream>;
+type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 async fn send_msg(
     sink: &mut futures_util::stream::SplitSink<Ws, Message>,
@@ -137,7 +137,18 @@ async fn second_agent_slot_is_rejected() -> Result<(), Box<dyn Error>> {
     // 第二个 Agent 占用同一槽位：握手后被路由层拒绝，连接随即关闭。
     let (second, _) = connect_async(format!("ws://127.0.0.1:{port}/ws/agent?code=SLOT")).await?;
     let mut second = second;
-    let closed = tokio::time::timeout(Duration::from_secs(5), second.next()).await;
-    assert!(closed.is_err() || closed.ok().flatten().is_none());
+    let frame1 = tokio::time::timeout(Duration::from_secs(5), second.next()).await;
+    match frame1 {
+        Ok(None) | Ok(Some(Ok(Message::Close(_)))) | Err(_) => {}
+        Ok(Some(Ok(Message::Text(_)))) => {
+            // 占用错误帧之后应随即关闭。
+            let frame2 = tokio::time::timeout(Duration::from_secs(5), second.next()).await;
+            match frame2 {
+                Ok(None) | Ok(Some(Ok(Message::Close(_)))) | Err(_) => {}
+                other => panic!("错误帧后连接未关闭，收到 {other:?}"),
+            }
+        }
+        other => panic!("期望槽位占用后连接被关闭，收到 {other:?}"),
+    }
     Ok(())
 }

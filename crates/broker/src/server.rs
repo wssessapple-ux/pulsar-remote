@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use pulsar_shared::{Role, SignalingMessage};
+use pulsar_shared::{Role, SignalErrorCode, SignalingMessage};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::http::{Request, Response};
@@ -73,7 +73,25 @@ async fn handle(stream: TcpStream, hub: Arc<SignalingHub>) -> Result<(), Connect
     let (role, code) = parse_endpoint(&path, &query)?;
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    hub.register(&code, role, tx).await?;
+    if let Err(e) = hub.register(&code, role, tx.clone()).await {
+        let (mut sink, _) = ws.split();
+        let body = match e {
+            HubError::SlotOccupied => "该配对槽位已被占用",
+            _ => "信令房间不可用",
+        }
+        .to_string();
+        let err = SignalingMessage::Error {
+            code: SignalErrorCode::RoomFull,
+            message: body,
+        };
+        if let Ok(bytes) = err.to_json() {
+            let _ = sink
+                .send(Message::Text(String::from_utf8_lossy(&bytes).into_owned()))
+                .await;
+        }
+        let _ = sink.send(Message::Close(None)).await;
+        return Err(e.into());
+    }
 
     let (mut sink, mut source) = ws.split();
 
