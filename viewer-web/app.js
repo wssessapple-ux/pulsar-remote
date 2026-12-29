@@ -6,6 +6,17 @@
 
 const $ = (id) => document.getElementById(id);
 
+// 由当前页面地址推导默认 Broker 地址：经 broker 嵌入页打开时直连同源；
+// 直接以 file:// 打开静态页时回环到本机默认端口。
+function defaultBrokerUrl() {
+  if (location.host) {
+    const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    return scheme + location.host;
+  }
+  return 'ws://127.0.0.1:8080';
+}
+$('broker-url').value = defaultBrokerUrl();
+
 // 与 pulsar_shared::INPUT_DATACHANNEL_LABEL 保持一致。
 const INPUT_DATACHANNEL_LABEL = 'pulsar-input';
 
@@ -175,7 +186,7 @@ async function handleMessage(msg) {
     case 'pairing_approved':
       $('fingerprint').textContent = `Agent 指纹：${msg.agent_fingerprint}`;
       showSession(msg.session);
-      status('已批准接入，等待媒体协商');
+      status('已批准接入；媒体通道待接入，远端画面暂不可用');
       await ensurePeerConnection();
       break;
 
