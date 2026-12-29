@@ -257,19 +257,21 @@ impl SignalingMessage {
     /// 校验报文字段长度与合法性，超限返回会话错误。
     pub fn validate(&self) -> Result<(), PulsarError> {
         match self {
-            Self::PairingRequest {
-                viewer_fingerprint, ..
-            } => check_len(viewer_fingerprint.as_str(), MAX_FINGERPRINT_LEN, "fingerprint"),
-            Self::PairingApproved {
-                agent_fingerprint, ..
-            } => check_len(agent_fingerprint.as_str(), MAX_FINGERPRINT_LEN, "fingerprint"),
+            Self::PairingRequest { viewer_fingerprint, .. } => check_len(
+                viewer_fingerprint.as_str(),
+                MAX_FINGERPRINT_LEN,
+                "fingerprint",
+            ),
+            Self::PairingApproved { agent_fingerprint, .. } => check_len(
+                agent_fingerprint.as_str(),
+                MAX_FINGERPRINT_LEN,
+                "fingerprint",
+            ),
             Self::PairingRejected { reason } | Self::Bye { reason } => {
                 check_len(reason, MAX_REASON_LEN, "reason")
             }
             Self::Offer { sdp } | Self::Answer { sdp } => check_len(sdp, MAX_SDP_LEN, "sdp"),
-            Self::IceCandidate { candidate } => {
-                check_len(candidate, MAX_ICE_LEN, "ice candidate")
-            }
+            Self::IceCandidate { candidate } => check_len(candidate, MAX_ICE_LEN, "ice candidate"),
             Self::Error { message, .. } => check_len(message, MAX_REASON_LEN, "error message"),
         }
     }
