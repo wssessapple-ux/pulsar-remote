@@ -21,5 +21,6 @@ overflow-checks = false
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+# 许可证为 MIT-NC（MIT + 非商业限制），非 SPDX 标准标识，
+# 因此各 crate 用 license-file 指向根目录 LICENSE，而不是写 license = "..."
 rust-version = "1.80"

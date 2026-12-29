@@ -1,4 +1,4 @@
-MIT License
+MIT License (Non-Commercial) — 简称 MIT-NC
 
 Copyright (c) 2026 wssessapple-ux
 
@@ -9,13 +9,101 @@ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. ATTRIBUTION
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+2. NON-COMMERCIAL RESTRICTION
+
+   The Software, in whole or in part, and any derivative works thereof, may not
+   be used, copied, modified, merged, published, distributed, sublicensed, or
+   sold for any Commercial Purpose without the prior written permission of the
+   copyright holder.
+
+   "Commercial Purpose" means any use that is intended for or directed toward
+   commercial advantage or monetary compensation, including, without
+   limitation:
+
+   (a) selling, renting, leasing, licensing, or otherwise transferring the
+       Software or any derivative work for a fee or other consideration;
+
+   (b) incorporating the Software or a derivative work into a product or
+       service that is sold, offered for sale, or otherwise monetized,
+       including monetization through advertising, subscriptions, paid add-ons,
+       or paid support whose value depends materially on the Software;
+
+   (c) providing the Software or a derivative work as a hosted, managed,
+       relay, hosted-signalling, or otherwise operated service for a fee or in
+       exchange for advertising revenue;
+
+   (d) use by an entity in which the Software is a material component of an
+       activity that generates revenue, including internal deployment for that
+       entity's commercial operations.
+
+   Permitted without a commercial license: personal use; use for study,
+   learning, teaching, and academic research; non-monetized evaluation,
+   testing, and demonstration; individual non-commercial projects that are
+   themselves distributed free of charge and without advertising.
+
+3. DERIVATIVE WORKS AND REDISTRIBUTION
+
+   (a) Any redistribution of the Software or of a derivative work, whether in
+       source or binary form, must retain this license text in full, including
+       the Non-Commercial Restriction in Section 2.
+
+   (b) You may not relicense the Software or any derivative work under terms
+       that permit Commercial Purposes, nor may you distribute it under a
+       license that omits or weakens the Non-Commercial Restriction.
+
+   (c) If you modify the Software, you must clearly mark the modified files and
+       state the nature of the changes, and you remain bound by this license.
+
+4. NO TRADEMARK GRANT
+
+   This license grants no rights to use the names, logos, or trademarks of the
+   copyright holder or of the project, except for factual, descriptive
+   references such as "based on Pulsar" when redistributing a derivative work
+   under this license.
+
+5. TERMINATION
+
+   Any breach of Section 2 or Section 3 automatically terminates the rights
+   granted under this license. Upon termination you must stop all use,
+   reproduction, and distribution of the Software and of any derivative work.
+   Rights may be reinstated only by explicit written permission of the
+   copyright holder.
+
+6. NO WARRANTY
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+   IN THE SOFTWARE.
+
+7. COMMERCIAL LICENSING
+
+   A separate written commercial license is required for any Commercial
+   Purpose as defined in Section 2. Requests for a commercial license should be
+   directed to the copyright holder through the project's public repository
+   (open an issue titled "Commercial License" or use the contact channel listed
+   there).
+
+--------------------------------------------------------------------------------
+
+中文非正式说明（仅供理解，以上英文条款为准）
+
+- 非商业目的下可自由使用、修改、合并、发布、分发本项目及其衍生作品，条件是
+  保留版权声明与本许可证全文。
+- 商业用途不允许：包括但不限于售卖、租赁、收费托管、把本项目嵌进付费产品或
+  带广告的产品、以及作为企业商业运营中的生产环境组件使用。
+- 允许：个人使用、学习研究、教学、非盈利评估与演示、本身免费且无广告的个人
+  非商业项目。
+- 修改后的版本必须继续沿用本许可证，不得改成允许商业使用的许可证。
+- 需要商业使用，请单独联系版权持有人取得书面商业授权。
+
+本许可证因限制商业用途，不属于 OSI 认可的开源许可证，属于「源码公开、
+非商业可用」的共享许可。
