@@ -1,8 +1,9 @@
-# cargo-deny 配置
+# cargo-deny 配置（对齐 cargo-deny 现行字段：vulnerability / empty 已移除，
+# unmaintained 改为枚举；漏洞与 unsound 告警现已一律报错）
 
 [advisories]
-vulnerability = "deny"
-unmaintained = "warn"
+# 未维护告警只在「工作区直接依赖」上失败，传递依赖只提示，避免低配依赖树频繁红
+unmaintained = "workspace"
 yanked = "warn"
 ignore = []
 
@@ -11,9 +12,12 @@ ignore = []
 allow = [
     "MIT",
     "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
     "BSD-3-Clause",
     "BSD-2-Clause",
     "ISC",
+    "Zlib",
+    "Unicode-3.0",
     "Unicode-DFS-2016",
 ]
 confidence-threshold = 0.9
@@ -21,7 +25,6 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-empty = "deny"
 
 [sources]
 unknown-registry = "deny"
