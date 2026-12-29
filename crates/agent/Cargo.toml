@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 pulsar-shared = { path = "../shared" }
 tracing = "0.1"
+tracing-subscriber = "0.3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake", "connect"] }

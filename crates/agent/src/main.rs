@@ -5,9 +5,27 @@
 
 use pulsar_agent::{AgentConfig, AgentSession, BrokerConnection, Runtime};
 use pulsar_shared::{IdentityFingerprint, PairingCode, Role};
+use tracing::Level;
+
+/// 初始化控制台日志；级别由 `PULSAR_LOG` 控制（error/warn/info/debug/trace），默认 info。
+fn init_logging() {
+    let level = match std::env::var("PULSAR_LOG").unwrap_or_default().as_str() {
+        "error" => Level::ERROR,
+        "warn" => Level::WARN,
+        "debug" => Level::DEBUG,
+        "trace" => Level::TRACE,
+        _ => Level::INFO,
+    };
+    tracing_subscriber::fmt()
+        .with_max_level(level)
+        .with_target(false)
+        .init();
+}
 
 #[tokio::main]
 async fn main() {
+    init_logging();
+
     let broker_url =
         std::env::var("PULSAR_BROKER_URL").unwrap_or_else(|_| "ws://127.0.0.1:8080".to_string());
     let code = std::env::var("PULSAR_CODE").unwrap_or_else(|_| PairingCode::generate().0);
@@ -16,9 +34,12 @@ async fn main() {
     let config = AgentConfig::default();
     let mut runtime = Runtime::new();
 
+    // 启动行打印完整配对码：真机回环测试需要把它填进浏览器主控页；
+    // 配对码一次性、短 TTL，后续 TOFU 落地后运行期日志仍按掩码口径。
     tracing::info!(
         broker = %broker_url,
-        code = %masked,
+        code = %code,
+        masked = %masked,
         "pulsar-agent 启动；模拟源={}，编码={}，帧率={}fps",
         config.mock_source,
         config.session.codec.label(),
