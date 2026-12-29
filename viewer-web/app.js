@@ -20,6 +20,13 @@ $('broker-url').value = defaultBrokerUrl();
 // 与 pulsar_shared::INPUT_DATACHANNEL_LABEL 保持一致。
 const INPUT_DATACHANNEL_LABEL = 'pulsar-input';
 
+// 默认 STUN 服务器，与 Agent 侧 DEFAULT_STUN_URLS 对齐；跨设备打洞兜底，
+// 自建 TURN 中继后续接入。回环自测不依赖 STUN，host 候选即可连通。
+const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
 let ws = null;
 let pc = null;
 let remoteStream = null;
@@ -153,8 +160,8 @@ function wireInputChannel(channel) {
 
 async function ensurePeerConnection() {
   if (pc) return;
-  // 回环自测不需要 STUN；跨设备公网接入在 V1 补 STUN/TURN 配置。
-  pc = new RTCPeerConnection({ iceServers: [] });
+  // 默认 STUN 打洞兜底；回环自测 host 候选即可连通，TURN 中继后续接入。
+  pc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
 
   pc.onicecandidate = (event) => {
     if (event.candidate) {
