@@ -1,0 +1,77 @@
+# 真机回环冒烟测试（V0 构建）
+
+> 面向单台 Windows 机器的同机回环自测。这版只验证配对/信令链路，媒体通道尚未接入。
+
+## 这版能测什么 / 不能测什么
+
+**能测**
+- Broker 启动与监听；
+- Agent 接入 Broker、配对请求 → 批准链路；
+- 浏览器主控页打开、配对码填写、两端指纹与会话协商参数显示；
+- 信令错误、挂断（Bye）链路。
+
+**不能测（尚未接入，属预期）**
+- 远端真实画面：视频轨道、屏幕采集、编码都还没接；
+- 键鼠真实注入：DataChannel 报文协议与接收链路已就绪，但还没有真实 PeerConnection 把消息喂进去；
+- 局域网跨设备、NAT 穿透与中继兜底。
+
+## 产物准备（CI Actions 下载）
+
+- `pulsar-agent-windows`：Agent 可执行文件；
+- `pulsar-broker-windows`：Broker 可执行文件（本版新增；Linux 产物仅作 CI 交叉对照）；
+- 主控静态页（HTML/JS/CSS）已编译期嵌入 Broker，不需要单独下载前端文件。
+
+## 同机回环步骤（Win10）
+
+1. **起 Broker**
+
+   直接运行 `pulsar-broker.exe`，默认监听 `127.0.0.1:8080`；日志会打印主控页地址 `http://127.0.0.1:8080/`。
+
+   - 改监听地址：`set PULSAR_BROKER_BIND=0.0.0.0:8080`（只有局域网接入才需要放开）；
+   - 日志级别：`set PULSAR_LOG=debug`（可选 `error/warn/info/debug/trace`）。
+
+2. **起 Agent**
+
+   ```bat
+   set PULSAR_BROKER_URL=ws://127.0.0.1:8080
+   set PULSAR_CODE=
+   pulsar-agent.exe
+   ```
+
+   - `PULSAR_CODE` 留空则自动生成 12 位配对码；
+   - 启动日志里 `code=` 字段是完整配对码（填进浏览器用），`masked=` 是掩码展示；
+   - 日志级别同样用 `PULSAR_LOG` 控制。
+
+3. **打开主控页**
+
+   浏览器访问 `http://127.0.0.1:8080/`（Broker 嵌入页），Broker 地址会按当前页面自动填同源；填入配对码，点「连接」。
+
+4. **预期现象**
+
+   - Agent 日志：收到 Viewer 配对请求，回批准报文；
+   - 主控页：显示 Agent 指纹 `agent-local`、会话参数（1280×720 · 60fps · H264），状态为「已批准接入；媒体通道待接入，远端画面暂不可用」；
+   - 远端画面区仍是本地占位预览（棋盘格 + 时间戳），**属预期**，不是画面采集故障。
+
+## 环境变量速查
+
+| 变量 | 作用 | 默认 |
+|---|---|---|
+| `PULSAR_BROKER_BIND` | Broker 监听地址（含端口） | `127.0.0.1:8080` |
+| `PULSAR_BROKER_URL` | Agent 连接 Broker 的 ws 地址 | `ws://127.0.0.1:8080` |
+| `PULSAR_CODE` | 配对码；留空自动生成 | 自动 12 位 |
+| `PULSAR_LOG` | 日志级别 `error/warn/info/debug/trace` | `info` |
+
+## 测完回报清单
+
+回传以下内容便于定位：
+
+- Broker / Agent 控制台完整日志（配对码可只留掩码）；
+- 主控页状态行、指纹、会话参数截图；
+- 浏览器 Console 报错（F12 → Console）；
+- 卡在哪一步、现象（连不上 / 配对被拒 / 页面打不开 / 静态资源 404 等）。
+
+## 已知边界
+
+- 指纹是临时桩 `agent-local` / `viewer-local`，TOFU 长期身份密钥与指纹生成在安全切片落地；
+- 媒体通道（WebRTC PeerConnection、视频 track、采集/编码/注入）在下一切片；当前看不到远端画面属预期，不归因到采集链路；
+- iOS/Safari 这版只观察连接流程；解码互通要等媒体通道接入后再验，不通先记浏览器兼容问题，换桌面浏览器对照。
