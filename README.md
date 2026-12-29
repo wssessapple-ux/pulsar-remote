@@ -33,11 +33,11 @@ docs/            # 架构、路线图、验收清单
 
 - 协议层：配对码高熵生成、指纹核对、会话/编码协商、信令报文（配对/Offer/Answer/ICE/Bye/Error）与长度校验，含单测；
 - Broker：配对码临时注册表、TTL 过期清理；WebSocket 信令房间双槽位双向转发，含回环集成测试；主控静态页编译期嵌入，浏览器直接打开 Broker 地址即可接入；
-- Agent：Broker 信令客户端、配对会话编排（收到请求回批准）、采集/编码/输入后端 trait、监听地址两档、模拟采集源、急停与埋点；DataChannel 键鼠事件接收链路（解析/校验/注入计数，含单测）；
-- Viewer：浏览器页面骨架（Broker 接入、配对流程、RTCPeerConnection 骨架、ICE 交换、本地占位预览）、输入通道 DataChannel 回传键鼠事件、H.264 优先协商、iOS/Safari 兼容提示；
+- Agent：Broker 信令客户端、配对会话编排（收到请求回批准）、采集/编码/输入后端 trait、监听地址两档、模拟采集源、急停与埋点；DataChannel 键鼠事件接收链路（解析/校验/注入计数，含单测）；WebRTC PeerConnection 封装、本地占位视频轨道与 STUN 配置；
+- Viewer：浏览器页面骨架（Broker 接入、配对流程、RTCPeerConnection、ICE 交换、本地占位预览）、输入通道 DataChannel 回传键鼠事件、H.264 优先协商、默认 STUN 对齐、iOS/Safari 兼容提示；
 - Linux/macOS 后端接口位已预留，真机采集/编码/注入待后续落地。
 
-> 待接入：Rust 侧 WebRTC PeerConnection 与视频轨道（含 SDP/ICE 对端互通）、真机平台后端、浏览器 `ontrack` 远端画面渲染。
+> 待接入：真机屏幕采集与编码链路（当前轨道喂占位样本）、真实键鼠注入后端、浏览器 `ontrack` 远端画面真实解码渲染。
 
 ## 开发
 
@@ -51,7 +51,7 @@ cargo run -p pulsar-broker
 
 # 主控页：浏览器打开 http://127.0.0.1:8080/（静态页已嵌入 Broker，无需另起静态服务）
 
-# 起 Agent（环境变量：PULSAR_BROKER_URL、PULSAR_CODE、PULSAR_LOG）
+# 起 Agent（环境变量：PULSAR_BROKER_URL、PULSAR_CODE、PULSAR_LOG、PULSAR_STUN）
 PULSAR_BROKER_URL=ws://127.0.0.1:8080 PULSAR_CODE=XXXX cargo run -p pulsar-agent
 ```
 
