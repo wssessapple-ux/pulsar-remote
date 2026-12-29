@@ -117,7 +117,7 @@ impl AgentSession {
             }
             SignalingMessage::PairingApproved { .. } | SignalingMessage::PairingRejected { .. } => {
                 tracing::warn!("Agent 侧收到非预期的配对结果报文");
-            }
+            },
             SignalingMessage::Bye { .. } | SignalingMessage::Error { .. } => {
                 // 终止类报文已在 `run` 外层 match 处理，这里兜底忽略。
             }
@@ -128,9 +128,14 @@ impl AgentSession {
     /// 建立 PeerConnection，发起 Offer 并把本地 ICE 候选通道挂上。
     async fn start_webrtc(&mut self, conn: &mut BrokerConnection) -> Result<(), SignalClientError> {
         let (ice_tx, ice_rx) = mpsc::channel::<String>(16);
-        let session = WebrtcSession::new(self.ingestor.clone(), ice_tx)
-            .await
-            .map_err(|e| SignalClientError::Io(e.to_string()))?;
+        let session = WebrtcSession::new(
+            self.ingestor.clone(),
+            ice_tx,
+            self.config.ice_servers.clone(),
+            &self.config.session,
+        )
+        .await
+        .map_err(|e| SignalClientError::Io(e.to_string()))?;
         let offer_sdp = session
             .make_offer()
             .await

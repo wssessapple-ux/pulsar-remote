@@ -1,17 +1,31 @@
-//! WebRTC PeerConnection 封装：Offer/Answer 协商、ICE 候选交换、DataChannel 输入报文回灌。
+//! WebRTC PeerConnection 封装：Offer/Answer 协商、ICE 候选交换、本地视频轨道、
+//! DataChannel 输入报文回灌。
 //!
-//! 本切片打通传输层信令与数据通道；真机屏幕采集、编码、键鼠注入后端仍由
-//! `platform` trait 隔离，编码器产出的码流后续接入本地视频轨道。
+//! 本切片打通传输层信令、数据通道与一条本地视频轨道；真机屏幕采集、编码、
+//! 键鼠注入后端仍由 `platform` trait 隔离，当前轨道喂占位样本，真实码流后续接入。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use bytes::Bytes;
+use pulsar_shared::{SessionConfig, VideoCodec};
+use rtc::media::Sample;
+use rtc::media_stream::MediaStreamTrack;
+use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MIME_TYPE_VP8};
+use rtc::rtp_transceiver::rtp_sender::{
+    RTCRtpCodec, RTCRtpCodingParameters, RTCRtpEncodingParameters, RtpCodecKind,
+};
+use rtc::rtp_transceiver::{PayloadType, SSRC};
 use tokio::sync::mpsc;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
+use webrtc::media_stream::track_local::{static_sample::TrackLocalStaticSample, TrackLocal};
 use webrtc::peer_connection::{
     register_default_interceptors, MediaEngine, PeerConnection, PeerConnectionBuilder,
     PeerConnectionEventHandler, RTCConfigurationBuilder, RTCIceCandidateInit, RTCIceGatheringState,
-    RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSessionDescription, Registry,
+    RTCIceServer, RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSessionDescription,
+    Registry,
 };
 use webrtc::runtime::{default_runtime, Runtime};
 
@@ -82,16 +96,39 @@ impl PeerConnectionEventHandler for PulsarHandler {
     }
 }
 
-/// 单条 WebRTC 会话：持有 PeerConnection，对外暴露协商与候选收发方法。
+/// 会话媒体参数对应的视频轨道编码与负载类型。
+fn video_codec(session: &SessionConfig) -> (RTCRtpCodec, PayloadType) {
+    let (mime, payload_type) = match session.codec {
+        VideoCodec::H264 => (MIME_TYPE_H264, 102u8),
+        VideoCodec::Vp8 => (MIME_TYPE_VP8, 96u8),
+    };
+    let codec = RTCRtpCodec {
+        mime_type: mime.to_string(),
+        clock_rate: 90_000,
+        channels: 0,
+        sdp_fmtp_line: String::new(),
+        rtcp_feedback: vec![],
+    };
+    (codec, payload_type)
+}
+
+/// 单条 WebRTC 会话：持有 PeerConnection 与本地视频轨道，对外暴露协商与候选收发方法。
 pub(crate) struct WebrtcSession {
     pc: Arc<dyn PeerConnection>,
+    _video_track: Arc<TrackLocalStaticSample>,
+    feed_stop: Arc<AtomicBool>,
 }
 
 impl WebrtcSession {
-    /// 建立 PeerConnection；`ice_tx` 用于把本地收集到的 ICE 候选串回传信令。
+    /// 建立 PeerConnection 与本地视频轨道。
+    ///
+    /// `ice_tx` 用于把本地收集到的 ICE 候选串回传信令；`ice_servers` 为 STUN/TURN
+    /// URL 列表；`session` 提供轨道编码与帧率。
     pub async fn new(
         ingestor: Arc<Mutex<InputIngestor>>,
         ice_tx: mpsc::Sender<String>,
+        ice_servers: Vec<String>,
+        session: &SessionConfig,
     ) -> Result<Self, WebrtcError> {
         let runtime =
             default_runtime().ok_or_else(|| WebrtcError::Init("无可用异步运行时".to_string()))?;
@@ -106,17 +143,121 @@ impl WebrtcSession {
             ingestor,
         });
 
-        let pc = PeerConnectionBuilder::new()
-            .with_configuration(RTCConfigurationBuilder::new().build())
-            .with_media_engine(media)
-            .with_interceptor_registry(registry)
-            .with_handler(handler)
-            .with_runtime(runtime)
-            .with_udp_addrs(vec!["0.0.0.0:0".to_string()])
-            .build()
-            .await?;
+        let ice_servers: Vec<RTCIceServer> = ice_servers
+            .into_iter()
+            .map(|url| RTCIceServer {
+                urls: vec![url],
+                username: String::new(),
+                credential: String::new(),
+            })
+            .collect();
+        let config = RTCConfigurationBuilder::new()
+            .with_ice_servers(ice_servers)
+            .build();
 
-        Ok(Self { pc: Arc::new(pc) })
+        let pc: Arc<dyn PeerConnection> = Arc::new(
+            PeerConnectionBuilder::new()
+                .with_configuration(config)
+                .with_media_engine(media)
+                .with_interceptor_registry(registry)
+                .with_handler(handler)
+                .with_runtime(runtime.clone())
+                .with_udp_addrs(vec!["0.0.0.0:0".to_string()])
+                .build()
+                .await?,
+        );
+
+        let (video_track, ssrc, payload_type) = Self::attach_video_track(&pc, session).await?;
+        let feed_stop = Arc::new(AtomicBool::new(false));
+        Self::spawn_mock_feed(
+            &runtime,
+            &video_track,
+            &feed_stop,
+            session,
+            ssrc,
+            payload_type,
+        );
+
+        Ok(Self {
+            pc,
+            _video_track: video_track,
+            feed_stop,
+        })
+    }
+
+    /// 建一条本地视频轨道并挂到 PeerConnection。
+    async fn attach_video_track(
+        pc: &Arc<dyn PeerConnection>,
+        session: &SessionConfig,
+    ) -> Result<(Arc<TrackLocalStaticSample>, SSRC, PayloadType), WebrtcError> {
+        let ssrc = rand::random::<u32>();
+        let (codec, payload_type) = video_codec(session);
+
+        let track = MediaStreamTrack::new(
+            "pulsar-video".to_string(),
+            "pulsar-video-track".to_string(),
+            "pulsar-video".to_string(),
+            RtpCodecKind::Video,
+            vec![RTCRtpEncodingParameters {
+                rtp_coding_parameters: RTCRtpCodingParameters {
+                    ssrc: Some(ssrc),
+                    ..Default::default()
+                },
+                codec,
+                ..Default::default()
+            }],
+        );
+
+        let video_track = Arc::new(TrackLocalStaticSample::new(Instant::now(), track)?);
+        pc.add_track(Arc::clone(&video_track) as Arc<dyn TrackLocal>)
+            .await?;
+        tracing::info!(codec = session.codec.label(), ssrc, "本地视频轨道已挂载");
+        Ok((video_track, ssrc, payload_type))
+    }
+
+    /// 喂占位样本的后台任务。
+    ///
+    /// TODO(真机采集/编码): 占位黑帧后续由采集→编码链路产出的真实样本替换；
+    /// 当前仅保证轨道在协商后持续有样本可发，浏览器端能收到 ontrack 画面流。
+    fn spawn_mock_feed(
+        runtime: &Arc<dyn Runtime>,
+        video_track: &Arc<TrackLocalStaticSample>,
+        stop: &Arc<AtomicBool>,
+        session: &SessionConfig,
+        ssrc: SSRC,
+        payload_type: PayloadType,
+    ) {
+        let track = Arc::clone(video_track);
+        let stop = Arc::clone(stop);
+        let fps = session.fps.as_fps().max(1);
+        let frame_duration = Duration::from_secs(1) / u32::from(fps);
+
+        runtime.spawn(Box::pin(async move {
+            let mut tick = tokio::time::interval(frame_duration);
+            let mut packet_ts: u32 = 0;
+            loop {
+                tick.tick().await;
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                let sample = Sample {
+                    data: Bytes::from(vec![0u8; 128]),
+                    timestamp: Instant::now(),
+                    duration: frame_duration,
+                    packet_timestamp: packet_ts,
+                    prev_dropped_packets: 0,
+                    prev_padding_packets: 0,
+                };
+                if track
+                    .write_sample(ssrc, payload_type, &sample, &[])
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+                packet_ts = packet_ts.wrapping_add(1);
+            }
+        }));
     }
 
     /// 生成本端 Offer 并完成本地描述设置，返回 SDP 文本。
@@ -151,8 +292,9 @@ impl WebrtcSession {
         Ok(())
     }
 
-    /// 关闭 PeerConnection，释放媒体与通道资源。
+    /// 关闭 PeerConnection，停止占位喂送并释放媒体与通道资源。
     pub async fn close(&self) {
+        self.feed_stop.store(true, Ordering::Relaxed);
         let _ = self.pc.close().await;
     }
 }

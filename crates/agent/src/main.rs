@@ -31,7 +31,15 @@ async fn main() {
     let code = std::env::var("PULSAR_CODE").unwrap_or_else(|_| PairingCode::generate().0);
     let masked = PairingCode(code.clone()).masked();
 
-    let config = AgentConfig::default();
+    let mut config = AgentConfig::default();
+    // PULSAR_STUN 覆盖默认 STUN/TURN 列表，逗号分隔；留空表示仅 host 候选。
+    if let Ok(stun) = std::env::var("PULSAR_STUN") {
+        config.ice_servers = stun
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
     let mut runtime = Runtime::new();
 
     // 启动行打印完整配对码：真机回环测试需要把它填进浏览器主控页；
@@ -40,10 +48,12 @@ async fn main() {
         broker = %broker_url,
         code = %code,
         masked = %masked,
-        "pulsar-agent 启动；模拟源={}，编码={}，帧率={}fps",
+        ice_servers = config.ice_servers.len(),
+        "pulsar-agent 启动；模拟源={}，编码={}，帧率={}fps，ICE 服务器={} 个",
         config.mock_source,
         config.session.codec.label(),
-        config.session.fps.as_fps()
+        config.session.fps.as_fps(),
+        config.ice_servers.len()
     );
 
     let mut conn = match BrokerConnection::connect(&broker_url, Role::Agent, &code).await {
