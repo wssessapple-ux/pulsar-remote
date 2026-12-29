@@ -33,19 +33,26 @@ docs/            # 架构、路线图、验收清单
 
 - 协议层：配对码高熵生成、指纹核对、会话/编码协商、信令报文（配对/Offer/Answer/ICE/Bye/Error）与长度校验，含单测；
 - Broker：配对码临时注册表、TTL 过期清理；WebSocket 信令房间，Agent/Viewer 双槽位双向转发，含回环集成测试；
-- Agent：采集/编码/输入后端 trait、监听地址两档、模拟采集源、急停与埋点；
-- Viewer：H.264 优先协商、iOS/Safari 兼容提示；
+- Agent：Broker 信令客户端、配对会话编排（收到请求回批准）、采集/编码/输入后端 trait、监听地址两档、模拟采集源、急停与埋点；
+- Viewer：浏览器页面骨架（Broker 接入、配对流程、RTCPeerConnection 骨架、ICE 交换、本地占位预览）、H.264 优先协商、iOS/Safari 兼容提示；
 - Linux/macOS 后端接口位已预留，真机采集/编码/注入待后续落地。
 
-> WebRTC 媒体通道、真机平台后端与浏览器 `ontrack` 接入为下一步项。
+> 待接入：Rust 侧 WebRTC PeerConnection 与视频轨道、真机平台后端、浏览器 `ontrack` 远端画面渲染。
 
 ## 开发
 
 ```bash
+# 信令/编译/测试（低配机器只跑 check/test，release 构建与体积门禁在 CI）
 cargo check
 cargo test
+
+# 起 Broker（默认 127.0.0.1:8080，可用 PULSAR_BROKER_BIND 覆盖）
 cargo run -p pulsar-broker
-cargo run -p pulsar-agent
+
+# 起 Agent（环境变量：PULSAR_BROKER_URL、PULSAR_CODE）
+PULSAR_BROKER_URL=ws://127.0.0.1:8080 PULSAR_CODE=XXXX cargo run -p pulsar-agent
+
+# Viewer：浏览器直接打开 viewer-web/index.html（纯静态，无构建步骤）
 ```
 
 > 本地低配机器只做 `check`/`test`；`release` 构建、体积门禁、依赖扫描全部在 CI 完成。

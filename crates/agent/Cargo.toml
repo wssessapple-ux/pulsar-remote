@@ -19,3 +19,11 @@ path = "src/main.rs"
 [dependencies]
 pulsar-shared = { path = "../shared" }
 tracing = "0.1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake", "connect"] }
+futures-util = "0.3"
+serde_json = "1"
+
+[dev-dependencies]
+pulsar-broker = { path = "../broker" }

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pulsar Viewer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>Pulsar Viewer</h1>
+    <span class="sub">浏览器主控 · 免账号 · 可自建</span>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>连接</h2>
+      <label>
+        Broker 地址
+        <input id="broker-url" type="text" value="ws://127.0.0.1:8080" autocomplete="off" />
+      </label>
+      <label>
+        配对码
+        <input id="code" type="text" placeholder="12 位配对码" autocomplete="off" />
+      </label>
+      <div class="actions">
+        <button id="connect" class="primary">连接</button>
+        <button id="disconnect">断开</button>
+      </div>
+      <p id="status" class="status">未连接</p>
+      <p id="fingerprint" class="meta"></p>
+      <p id="session" class="meta"></p>
+      <p id="ios-note" class="note" hidden>
+        当前为 iOS / Safari：WebRTC 与 H.264 解码互通需真机实测；若解码不通，先换桌面浏览器对照，不归因到采集链路。
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>远端画面</h2>
+      <video id="remote" autoplay playsinline></video>
+      <h3>本地预览（未接入被控端时的占位画面）</h3>
+      <video id="local" autoplay playsinline muted></video>
+      <canvas id="mock" width="640" height="360" hidden></canvas>
+    </section>
+  </main>
+
+  <footer class="foot">
+    编码协商 H.264 优先，VP8 兜底；媒体走 WebRTC P2P，DTLS-SRTP 加密。
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

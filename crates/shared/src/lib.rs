@@ -19,6 +19,19 @@ pub enum Role {
     Viewer,
 }
 
+/// 构造 Broker WebSocket 接入地址。
+///
+/// `base` 形如 `ws://127.0.0.1:8080`；返回 `/ws/{agent|viewer}?code=...`。
+/// 配对码使用 `PairingCode` 字母表（无保留字符），无需 URL 编码。
+pub fn websocket_url(base: &str, role: Role, code: &str) -> String {
+    let base = base.trim_end_matches('/');
+    let role_path = match role {
+        Role::Agent => "agent",
+        Role::Viewer => "viewer",
+    };
+    format!("{base}/ws/{role_path}?code={code}")
+}
+
 /// 视频编码格式。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VideoCodec {
@@ -456,5 +469,17 @@ mod tests {
         };
         let json = serde_json::to_value(&msg).unwrap();
         assert_eq!(json["kind"], "answer");
+    }
+
+    #[test]
+    fn websocket_url_builds_role_endpoint() {
+        assert_eq!(
+            websocket_url("ws://127.0.0.1:8080/", Role::Agent, "ABCD1234WXYZ"),
+            "ws://127.0.0.1:8080/ws/agent?code=ABCD1234WXYZ"
+        );
+        assert_eq!(
+            websocket_url("ws://host:9000", Role::Viewer, "CODE"),
+            "ws://host:9000/ws/viewer?code=CODE"
+        );
     }
 }
