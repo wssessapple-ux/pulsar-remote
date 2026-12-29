@@ -34,7 +34,9 @@ pub trait EncodeBackend {
 }
 
 /// 输入注入后端。
-pub trait InputBackend {
+///
+/// `Send + Sync`：注入器会被 WebRTC 事件任务跨线程共享（经 `Mutex` 串行化）。
+pub trait InputBackend: Send + Sync {
     fn inject(&mut self, event: InputEvent) -> Result<(), PulsarError>;
 }
 

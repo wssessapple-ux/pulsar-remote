@@ -7,6 +7,7 @@ pub mod platform;
 pub mod runtime;
 pub mod session;
 pub mod signaling;
+pub mod webrtc;
 
 pub use config::{AgentConfig, ListenAddr};
 pub use input_channel::InputIngestor;

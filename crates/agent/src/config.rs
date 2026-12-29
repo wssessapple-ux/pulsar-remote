@@ -35,6 +35,8 @@ pub struct AgentConfig {
     pub listen: ListenAddr,
     /// 是否使用模拟采集源（开发自测，不采真屏）。
     pub mock_source: bool,
+    /// 是否建立 WebRTC PeerConnection；纯信令回环测试可关闭。
+    pub webrtc: bool,
     /// 会话媒体参数。
     pub session: SessionConfig,
 }
@@ -44,6 +46,7 @@ impl Default for AgentConfig {
         Self {
             listen: ListenAddr::Loopback,
             mock_source: true,
+            webrtc: true,
             session: SessionConfig::default(),
         }
     }

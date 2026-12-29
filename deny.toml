@@ -15,6 +15,7 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "Unicode-3.0",
+    "ISC",
 ]
 confidence-threshold = 0.9
 # 本仓自身是 MITNC-1.1（自定义 SPDX 标识，走 license-file），且 publish = false，

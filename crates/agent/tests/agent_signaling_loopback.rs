@@ -29,10 +29,11 @@ async fn agent_session_approves_viewer() {
     let mut agent_conn = BrokerConnection::connect(&base, Role::Agent, code)
         .await
         .unwrap();
-    let mut session = AgentSession::new(
-        AgentConfig::default(),
-        IdentityFingerprint::new("agent-fp".to_string()),
-    );
+    let config = AgentConfig {
+        webrtc: false,
+        ..AgentConfig::default()
+    };
+    let mut session = AgentSession::new(config, IdentityFingerprint::new("agent-fp".to_string()));
     let task = tokio::spawn(async move { session.run(&mut agent_conn).await });
 
     let (viewer, _) = connect_async(format!("{base}/ws/viewer?code={code}"))
