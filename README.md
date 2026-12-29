@@ -1,6 +1,6 @@
 # Pulsar
 
-> 免账号、可自建、低配友好的开源远程桌面：Rust 被控端 + 浏览器主控，默认 WebRTC 直连，默认 60fps（90fps 可选）。
+> 免账号、可自建、低配友好的远程桌面（Source-Available，非 OSI 开源）：Rust 被控端 + 浏览器主控，默认 WebRTC 直连，默认 60fps（90fps 可选）。
 
 ## 定位
 
@@ -60,6 +60,10 @@ cargo run -p pulsar-agent
 ## 路线图
 
 见 [docs/ROADMAP.md](docs/ROADMAP.md)：V0 局域网闭环 → V1 穿透/中继/基础传输 → V2 体验、安全深化、跨平台初步支持。
+
+## 贡献
+
+提交 PR 前先读 [CONTRIBUTING.md](CONTRIBUTING.md)：贡献内容按 MITNC-1.1 同等条款授权；Excluded Party 不得贡献；职务发明需确认雇主授权。
 
 ## 许可证
 
