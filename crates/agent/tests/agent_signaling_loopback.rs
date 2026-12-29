@@ -7,12 +7,10 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use pulsar_agent::{AgentConfig, AgentSession, BrokerConnection};
 use pulsar_broker::{server, SignalingHub};
-use pulsar_shared::{
-    IdentityFingerprint, PairingCode, Role, SignalingMessage,
-};
+use pulsar_shared::{IdentityFingerprint, PairingCode, Role, SignalingMessage};
 use tokio::net::TcpListener;
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message;
 
 #[tokio::test]
 async fn agent_session_approves_viewer() {

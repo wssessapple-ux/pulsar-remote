@@ -8,8 +8,8 @@ use pulsar_shared::{IdentityFingerprint, PairingCode, Role};
 
 #[tokio::main]
 async fn main() {
-    let broker_url = std::env::var("PULSAR_BROKER_URL")
-        .unwrap_or_else(|_| "ws://127.0.0.1:8080".to_string());
+    let broker_url =
+        std::env::var("PULSAR_BROKER_URL").unwrap_or_else(|_| "ws://127.0.0.1:8080".to_string());
     let code = std::env::var("PULSAR_CODE").unwrap_or_else(|_| PairingCode::generate().0);
     let masked = PairingCode(code.clone()).masked();
 

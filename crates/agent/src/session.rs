@@ -60,7 +60,8 @@ impl AgentSession {
                     tracing::warn!(?code, message, "Broker 回传信令错误");
                     break;
                 }
-                SignalingMessage::PairingApproved { .. } | SignalingMessage::PairingRejected { .. } => {
+                SignalingMessage::PairingApproved { .. }
+                | SignalingMessage::PairingRejected { .. } => {
                     tracing::warn!("Agent 侧收到非预期的配对结果报文");
                 }
             }
