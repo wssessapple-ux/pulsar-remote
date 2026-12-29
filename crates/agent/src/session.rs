@@ -49,7 +49,8 @@ impl AgentSession {
                 SignalingMessage::Offer { .. }
                 | SignalingMessage::Answer { .. }
                 | SignalingMessage::IceCandidate { .. } => {
-                    // 媒体协商报文：WebRTC PeerConnection 接入后交给本地会话处理。
+                    // 媒体协商报文：PeerConnection 接入后由本地会话处理；
+                    // DataChannel 上的键鼠事件再交给 InputIngestor 注入。
                     tracing::debug!("媒体协商报文待 WebRTC 会话接入");
                 }
                 SignalingMessage::Bye { reason } => {

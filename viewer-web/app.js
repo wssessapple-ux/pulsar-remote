@@ -1,13 +1,21 @@
-// Pulsar 浏览器主控：信令对接 + WebRTC 渲染。
-// 信令报文形状与 Rust 端 pulsar_shared::SignalingMessage 一一对应。
+// Pulsar 浏览器主控：信令对接 + WebRTC 渲染 + 键鼠事件回传。
+// 信令报文形状与 Rust 端 pulsar_shared::SignalingMessage 一一对应；
+// 键鼠事件经 DataChannel 回传，报文形状对齐 pulsar_shared::InputEvent。
 
 'use strict';
 
 const $ = (id) => document.getElementById(id);
 
+// 与 pulsar_shared::INPUT_DATACHANNEL_LABEL 保持一致。
+const INPUT_DATACHANNEL_LABEL = 'pulsar-input';
+
 let ws = null;
 let pc = null;
 let remoteStream = null;
+let inputChannel = null;
+
+// 已挂载的键鼠监听，断开时摘除避免泄漏。
+const inputListeners = [];
 
 function status(text) {
   $('status').textContent = text;
@@ -40,6 +48,98 @@ function showSession(session) {
   $('session').textContent = `协商：${res} · ${fps} · ${codec}`;
 }
 
+function remoteRect() {
+  return $('remote').getBoundingClientRect();
+}
+
+function mapButton(button) {
+  switch (button) {
+    case 0:
+      return 'left';
+    case 2:
+      return 'right';
+    case 1:
+      return 'middle';
+    default:
+      return 'left';
+  }
+}
+
+function sendInput(event) {
+  if (inputChannel && inputChannel.readyState === 'open') {
+    inputChannel.send(JSON.stringify(event));
+  }
+}
+
+function attachInputListeners() {
+  const video = $('remote');
+
+  const onMouseMove = (e) => {
+    const rect = remoteRect();
+    const x = Math.max(0, Math.round(e.clientX - rect.left));
+    const y = Math.max(0, Math.round(e.clientY - rect.top));
+    sendInput({ kind: 'mouse_move', x, y });
+  };
+
+  const onMouseDown = (e) => {
+    const rect = remoteRect();
+    const x = Math.max(0, Math.round(e.clientX - rect.left));
+    const y = Math.max(0, Math.round(e.clientY - rect.top));
+    sendInput({ kind: 'mouse_down', button: mapButton(e.button), x, y });
+  };
+
+  const onMouseUp = (e) => {
+    const rect = remoteRect();
+    const x = Math.max(0, Math.round(e.clientX - rect.left));
+    const y = Math.max(0, Math.round(e.clientY - rect.top));
+    sendInput({ kind: 'mouse_up', button: mapButton(e.button), x, y });
+  };
+
+  const onWheel = (e) => {
+    sendInput({ kind: 'mouse_wheel', delta_y: Math.round(e.deltaY) });
+  };
+
+  const onKeyDown = (e) => {
+    sendInput({ kind: 'key_down', key_code: e.keyCode });
+  };
+
+  const onKeyUp = (e) => {
+    sendInput({ kind: 'key_up', key_code: e.keyCode });
+  };
+
+  const bind = (target, type, handler, options) => {
+    target.addEventListener(type, handler, options);
+    inputListeners.push(() => target.removeEventListener(type, handler, options));
+  };
+
+  bind(document, 'mousemove', onMouseMove);
+  bind(video, 'mousedown', onMouseDown);
+  bind(document, 'mouseup', onMouseUp);
+  bind(video, 'wheel', onWheel, { passive: true });
+  bind(document, 'keydown', onKeyDown);
+  bind(document, 'keyup', onKeyUp);
+}
+
+function detachInputListeners() {
+  inputListeners.forEach((off) => off());
+  inputListeners.length = 0;
+}
+
+function wireInputChannel(channel) {
+  inputChannel = channel;
+  channel.onopen = () => {
+    attachInputListeners();
+    status('输入通道已打开，键鼠事件正在回传');
+  };
+  channel.onclose = () => {
+    detachInputListeners();
+    if (inputChannel === channel) inputChannel = null;
+  };
+  channel.onmessage = () => {
+    // 暂未使用 Agent → Viewer 的下行数据事件。
+  };
+}
+
 async function ensurePeerConnection() {
   if (pc) return;
   // 回环自测不需要 STUN；跨设备公网接入在 V1 补 STUN/TURN 配置。
@@ -57,9 +157,17 @@ async function ensurePeerConnection() {
     status('已收到远端画面');
   };
 
+  pc.ondatachannel = (event) => {
+    wireInputChannel(event.channel);
+  };
+
   pc.onconnectionstatechange = () => {
     if (pc) status(`WebRTC 状态：${pc.connectionState}`);
   };
+
+  // Viewer 主动创建输入通道；Agent 侧对端通道由 ondatachannel 接收。
+  const channel = pc.createDataChannel(INPUT_DATACHANNEL_LABEL);
+  wireInputChannel(channel);
 }
 
 async function handleMessage(msg) {
@@ -148,6 +256,12 @@ async function connect() {
 }
 
 function disconnect() {
+  detachInputListeners();
+  if (inputChannel) {
+    inputChannel.onclose = null;
+    inputChannel.close();
+    inputChannel = null;
+  }
   if (ws) {
     sendMessage({ kind: 'bye', reason: 'viewer 主动断开' });
     ws.onclose = null;

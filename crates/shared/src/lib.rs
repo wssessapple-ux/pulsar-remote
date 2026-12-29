@@ -173,11 +173,37 @@ impl PairingCode {
 }
 
 // ---------------------------------------------------------------------------
-// 输入事件
+// 输入事件（DataChannel 报文）
 // ---------------------------------------------------------------------------
 
+/// 输入事件在 WebRTC DataChannel 上使用的通道名。
+pub const INPUT_DATACHANNEL_LABEL: &str = "pulsar-input";
+
+/// 单条输入事件报文的体积上限（DataChannel 文本帧）。
+pub const MAX_INPUT_EVENT_BYTES: usize = 16_384;
+
+/// 远端坐标上限：超出视为非法报文，防止脏值灌进注入后端。
+const MAX_INPUT_COORD: u32 = 8_192;
+/// 按键编码上限（16 位）。
+const MAX_KEY_CODE: u32 = 0xFFFF;
+/// 滚轮增量上限（绝对值）。
+const MAX_WHEEL_DELTA: i32 = 1_024;
+
+/// 鼠标按键。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
 /// 回传的输入事件，由 Agent 注入本机。
+///
+/// JSON 形态带 `kind` 标签，浏览器端与 Rust 端共用同一套报文形状：
+/// `{"kind":"mouse_move","x":128,"y":64}`。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InputEvent {
     MouseMove { x: u32, y: u32 },
     MouseDown { button: MouseButton, x: u32, y: u32 },
@@ -187,11 +213,60 @@ pub enum InputEvent {
     KeyUp { key_code: u32 },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MouseButton {
-    Left,
-    Right,
-    Middle,
+impl InputEvent {
+    /// 校验坐标、按键编码与滚轮增量是否在合法范围。
+    pub fn validate(&self) -> Result<(), PulsarError> {
+        match self {
+            Self::MouseMove { x, y }
+            | Self::MouseDown { x, y, .. }
+            | Self::MouseUp { x, y, .. } => {
+                check_coord(*x, *y)?;
+            }
+            Self::MouseWheel { delta_y } => {
+                if delta_y.abs() > MAX_WHEEL_DELTA {
+                    return Err(PulsarError::InvalidConfig(format!(
+                        "滚轮增量越界：{delta_y} > {MAX_WHEEL_DELTA}"
+                    )));
+                }
+            }
+            Self::KeyDown { key_code } | Self::KeyUp { key_code } => {
+                if *key_code > MAX_KEY_CODE {
+                    return Err(PulsarError::InvalidConfig(format!(
+                        "按键编码越界：{key_code} > {MAX_KEY_CODE}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 序列化为 JSON 字节（DataChannel 文本帧）。
+    pub fn to_json(&self) -> Result<Vec<u8>, PulsarError> {
+        serde_json::to_vec(self).map_err(|e| PulsarError::Session(e.to_string()))
+    }
+
+    /// 从 JSON 字节反序列化并校验；超长/非法报文直接拒绝。
+    pub fn from_json(bytes: &[u8]) -> Result<Self, PulsarError> {
+        if bytes.len() > MAX_INPUT_EVENT_BYTES {
+            return Err(PulsarError::Session(format!(
+                "输入报文超长：{} > {MAX_INPUT_EVENT_BYTES}",
+                bytes.len()
+            )));
+        }
+        let event: Self =
+            serde_json::from_slice(bytes).map_err(|e| PulsarError::Session(e.to_string()))?;
+        event.validate()?;
+        Ok(event)
+    }
+}
+
+fn check_coord(x: u32, y: u32) -> Result<(), PulsarError> {
+    if x > MAX_INPUT_COORD || y > MAX_INPUT_COORD {
+        return Err(PulsarError::InvalidConfig(format!(
+            "输入坐标越界：({x},{y})，上限 {MAX_INPUT_COORD}"
+        )));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -469,6 +544,61 @@ mod tests {
         };
         let json = serde_json::to_value(&msg).unwrap();
         assert_eq!(json["kind"], "answer");
+    }
+
+    #[test]
+    fn input_event_roundtrips_json() {
+        let events = [
+            InputEvent::MouseMove { x: 128, y: 64 },
+            InputEvent::MouseDown {
+                button: MouseButton::Left,
+                x: 128,
+                y: 64,
+            },
+            InputEvent::MouseUp {
+                button: MouseButton::Right,
+                x: 128,
+                y: 64,
+            },
+            InputEvent::MouseWheel { delta_y: -3 },
+            InputEvent::KeyDown { key_code: 65 },
+            InputEvent::KeyUp { key_code: 65 },
+        ];
+        for event in events {
+            let bytes = event.to_json().unwrap();
+            let restored = InputEvent::from_json(&bytes).unwrap();
+            assert_eq!(event, restored);
+        }
+    }
+
+    #[test]
+    fn input_event_json_carries_kind_tag() {
+        let json = serde_json::to_value(InputEvent::MouseMove { x: 1, y: 2 }).unwrap();
+        assert_eq!(json["kind"], "mouse_move");
+        let btn = serde_json::to_value(MouseButton::Middle).unwrap();
+        assert_eq!(btn, "middle");
+    }
+
+    #[test]
+    fn input_event_rejects_oob_coord() {
+        let event = InputEvent::MouseMove { x: 9_000, y: 1 };
+        assert!(event.validate().is_err());
+    }
+
+    #[test]
+    fn input_event_rejects_oob_key_and_wheel() {
+        assert!(InputEvent::KeyDown { key_code: 0x1_0000 }
+            .validate()
+            .is_err());
+        assert!(InputEvent::MouseWheel { delta_y: 5_000 }
+            .validate()
+            .is_err());
+    }
+
+    #[test]
+    fn input_event_rejects_garbage_and_oversized() {
+        assert!(InputEvent::from_json(b"not-json").is_err());
+        assert!(InputEvent::from_json(&vec![b'x'; MAX_INPUT_EVENT_BYTES + 1]).is_err());
     }
 
     #[test]
