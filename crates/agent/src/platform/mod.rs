@@ -1,9 +1,11 @@
 //! 平台后端 trait 接口。
 //!
 //! 采集、编码、输入注入按 trait 隔离；Windows / Linux / macOS 各自提供实现，
-//! Agent 编排层不直接调用平台 API。当前 V0 阶段除模拟源外均为占位实现。
+//! Agent 编排层不直接调用平台 API。Linux 采集/注入已落地，Windows/macOS 仍为占位。
 
 use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
+
+use crate::mock::{MockCapture, MockEncode, MockInput};
 
 /// 一帧原始画面。
 #[derive(Clone, Debug)]
@@ -69,12 +71,44 @@ pub mod linux;
 pub mod macos;
 pub mod win;
 
-/// 按目标平台选择占位后端；真机后端在对应平台模块落地。
-pub fn default_capture() -> Box<dyn CaptureBackend> {
-    match std::env::consts::OS {
-        "windows" => Box::new(win::WindowsCapture),
-        "linux" => Box::new(linux::LinuxCapture),
-        "macos" => Box::new(macos::MacosCapture),
-        _ => Box::new(UnsupportedPlatform),
+/// 采集后端选择：`mock_source` 为真时用模拟源，否则按目标平台选真实后端。
+pub fn default_capture(mock_source: bool) -> Box<dyn CaptureBackend> {
+    if mock_source {
+        Box::new(MockCapture::default())
+    } else {
+        match std::env::consts::OS {
+            "windows" => Box::new(win::WindowsCapture),
+            "linux" => Box::new(linux::LinuxCapture::default()),
+            "macos" => Box::new(macos::MacosCapture),
+            _ => Box::new(UnsupportedPlatform),
+        }
+    }
+}
+
+/// 编码后端选择：`mock_source` 为真时用模拟码流，否则按目标平台选真实后端。
+pub fn default_encode(mock_source: bool) -> Box<dyn EncodeBackend> {
+    if mock_source {
+        Box::new(MockEncode::default())
+    } else {
+        match std::env::consts::OS {
+            "windows" => Box::new(win::WindowsEncode),
+            "linux" => Box::new(linux::LinuxEncode {}),
+            "macos" => Box::new(macos::MacosEncode),
+            _ => Box::new(UnsupportedPlatform),
+        }
+    }
+}
+
+/// 输入注入后端选择：`mock_source` 为真时吞掉事件，否则按目标平台选真实后端。
+pub fn default_input(mock_source: bool) -> Box<dyn InputBackend> {
+    if mock_source {
+        Box::new(MockInput)
+    } else {
+        match std::env::consts::OS {
+            "windows" => Box::new(win::WindowsInput),
+            "linux" => Box::new(linux::LinuxInput::default()),
+            "macos" => Box::new(macos::MacosInput),
+            _ => Box::new(UnsupportedPlatform),
+        }
     }
 }
