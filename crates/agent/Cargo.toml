@@ -31,5 +31,9 @@ async-trait = "0.1"
 bytes = "1"
 rand = "0.8"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Linux 采集/注入后端走 libc dlopen / uinput 系统调用，不直链 libX11。
+libc = "0.2"
+
 [dev-dependencies]
 pulsar-broker = { path = "../broker" }
