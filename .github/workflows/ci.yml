@@ -62,6 +62,24 @@ jobs:
           name: pulsar-agent-windows
           path: target/release/pulsar-agent.exe
 
+  check-agent-win7:
+    name: Check Agent (Windows 7 target, exploratory)
+    # 老旧 Windows 兼容性前置核查：win7 目标无预编译 std，需 nightly + build-std。
+    # 首轮观察期先 continue-on-error 放行；CI 转绿后再去掉该行升级为门禁。
+    runs-on: windows-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: win7-check
+      - name: Check against x86_64-win7-windows-msvc (build-std)
+        run: cargo +nightly check -Z build-std --target x86_64-win7-windows-msvc -p pulsar-agent
+
   build-broker-linux:
     name: Build Broker (Linux release)
     runs-on: ubuntu-latest
