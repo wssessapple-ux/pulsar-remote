@@ -40,6 +40,10 @@ async fn main() {
             .filter(|s| !s.is_empty())
             .collect();
     }
+    // PULSAR_MOCK=0/false 时关闭模拟源，接入本机真实采集/注入后端；默认开 mock。
+    if let Ok(mock) = std::env::var("PULSAR_MOCK") {
+        config.mock_source = mock != "0" && mock != "false";
+    }
     let mut runtime = Runtime::new();
 
     // 启动行打印完整配对码：真机回环测试需要把它填进浏览器主控页；
