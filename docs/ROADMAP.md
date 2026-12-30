@@ -57,3 +57,9 @@
 
 **V2 不做**
 - 云端账号体系、批量运维平台、原生移动主控、游戏竞技级串流、内置大型软编运行时。
+
+## 老旧 Windows 兼容（探索）
+
+- 前置核查：win7 目标 `build-std` 编译核查 job（见 `check-agent-win7`），
+  依赖盘点与未验证项见 [LEGACY-WINDOWS.md](LEGACY-WINDOWS.md)；
+- 编译转绿后再补真机/VM 冒烟；未取得真机证据前不对外宣称已支持老系统。
