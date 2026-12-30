@@ -24,7 +24,7 @@
 | `broker` | 配对码临时映射、信令路由、候选交换 | 解密媒体、存账号 |
 | `viewer-web` | 浏览器解码渲染、键鼠回传、指纹核对、兼容提示 | 原生系统能力 |
 
-### 平台后端 trait（接口已预留，真机实现待落地）
+### 平台后端 trait
 
 ```text
 CaptureBackend  → 帧序列（Present 事件驱动）
@@ -32,7 +32,8 @@ EncodeBackend   → 帧 → 编码码流（H.264 优先，VP8 兜底）
 InputBackend    → InputEvent → 本机注入
 ```
 
-Windows / Linux / macOS 各有占位后端；新增平台只补对应后端，不动 `agent` 编排层。
+后端按平台隔离：Linux 已落地 X11 采集与 uinput 注入；Windows/macOS 为占位后端；
+编码器后端三平台均待选型接入。新增平台只补对应后端，不动 `agent` 编排层。
 
 ### 编码与浏览器兼容
 
