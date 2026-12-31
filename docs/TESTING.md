@@ -17,8 +17,10 @@
 
 ## 产物准备（CI Actions 下载）
 
-- `pulsar-agent-windows`：Agent 可执行文件；
-- `pulsar-broker-windows`：Broker 可执行文件（本版新增；Linux 产物仅作 CI 交叉对照）；
+- `pulsar-agent-windows`：Windows Agent 可执行文件；
+- `pulsar-agent-linux`：Linux Agent 可执行文件，虚机直接跑、免装 Rust 工具链；
+- `pulsar-broker-windows`：Windows Broker 可执行文件；
+- `pulsar-broker-linux`：Linux Broker 可执行文件（CI 交叉对照）；
 - 主控静态页（HTML/JS/CSS）已编译期嵌入 Broker，不需要单独下载前端文件。
 
 ## 同机回环步骤（Win10）
@@ -58,10 +60,12 @@ Linux 后端（X11 截屏 + uinput 注入）已在代码层接通，可用 Linux
 
 - **会话**：必须是 X11 会话（Wayland 下 X 抓取拿不到桌面，后端会直接报错）；桌面环境需有 `libX11.so.6`。
 - **权限**：uinput 需要可写 `/dev/uinput`，用 root 运行，或把用户加入 `input` 组。
-- **切真实后端**：默认 `PULSAR_MOCK=1` 走模拟源；`PULSAR_MOCK=0` 时接入本机真实采集/注入后端。
+- **起 Agent（优先用 CI 产物，免装 Rust）**：下载 `pulsar-agent-linux` 后赋执行权限再跑；默认 `PULSAR_MOCK=1` 走模拟源，`PULSAR_MOCK=0` 接入本机真实采集/注入后端。
   ```bash
-  PULSAR_BROKER_URL=ws://<broker>:8080 PULSAR_MOCK=0 cargo run -p pulsar-agent
+  chmod +x pulsar-agent
+  PULSAR_BROKER_URL=ws://<broker>:8080 PULSAR_MOCK=0 ./pulsar-agent
   ```
+  备选：虚机里装了 Rust 工具链时，也可 `PULSAR_BROKER_URL=ws://<broker>:8080 PULSAR_MOCK=0 cargo run -p pulsar-agent`。
 - **本版边界**：采集帧到编码器的媒体串接尚未打通，浏览器端仍看不到真实画面；这一步主要验证 Agent 能在 X11 下打开显示、uinput 设备创建成功、键鼠事件不报错。注入效果可在虚机桌面观察光标移动/按键响应。
 
 ## 环境变量速查
