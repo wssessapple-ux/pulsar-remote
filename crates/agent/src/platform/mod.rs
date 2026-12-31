@@ -2,6 +2,11 @@
 //!
 //! 采集、编码、输入注入按 trait 隔离；Windows / Linux / macOS 各自提供实现，
 //! Agent 编排层不直接调用平台 API。Linux 采集/注入已落地，Windows/macOS 仍为占位。
+//!
+//! 编码器选型：`EncodeBackend` 是编码后端抽象，具体实现可挂软编（开源 H.264/VP8）
+//! 或硬件编（NVENC / VA-API / VideoToolbox / Media Foundation）。选型策略在
+//! [`select_codec`] 与各平台后端的 `preferred_codec` 上落地；真实编码器库接入属
+//! 后续平台里程碑，当前占位后端不产出合法码流。
 
 use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
 
@@ -24,15 +29,34 @@ pub struct EncodedChunk {
 }
 
 /// 屏幕采集后端。
-pub trait CaptureBackend {
+///
+/// `Send`：采集器被喂送后台任务跨线程持有（`Box<dyn>` 移入异步任务）。
+pub trait CaptureBackend: Send {
     fn capture_frame(&mut self) -> Result<Frame, PulsarError>;
 }
 
 /// 编码后端。
-pub trait EncodeBackend {
+///
+/// `Send`：编码器被喂送后台任务跨线程持有。实现可挂软编或硬件编；
+/// `preferred_codec` 回报该后端实际支持/优先的编码，供上层与会话协商编码对齐。
+pub trait EncodeBackend: Send {
     fn encode(&mut self, frame: &Frame) -> Result<EncodedChunk, PulsarError>;
     /// 该后端优先使用的编码（H.264 优先）。
     fn preferred_codec(&self) -> VideoCodec;
+}
+
+/// 编码选型：在后端受支持的编码集合里按协商优先级挑一个。
+///
+/// 优先沿用请求编码；不可用时按 [`VideoCodec::preferred_order`]（H.264 → VP8）兜底；
+/// 集合为空或都不支持时回落到 H.264。
+pub fn select_codec(requested: VideoCodec, supported: &[VideoCodec]) -> VideoCodec {
+    if supported.contains(&requested) {
+        return requested;
+    }
+    VideoCodec::preferred_order()
+        .into_iter()
+        .find(|c| supported.contains(c))
+        .unwrap_or(VideoCodec::H264)
 }
 
 /// 输入注入后端。
@@ -70,6 +94,11 @@ impl InputBackend for UnsupportedPlatform {
 pub mod linux;
 pub mod macos;
 pub mod win;
+
+// Linux 采集器持有 Xlib 裸指针句柄（在 Mutex 保护下串行访问），不自动实现 Send；
+// 它只在喂送后台任务单线持有，跨线程移交安全，这里显式收口（不实现 Sync）。
+#[cfg(target_os = "linux")]
+unsafe impl Send for linux::LinuxCapture {}
 
 /// 采集后端选择：`mock_source` 为真时用模拟源，否则按目标平台选真实后端。
 pub fn default_capture(mock_source: bool) -> Box<dyn CaptureBackend> {
@@ -110,5 +139,28 @@ pub fn default_input(mock_source: bool) -> Box<dyn InputBackend> {
             "macos" => Box::new(macos::MacosInput),
             _ => Box::new(UnsupportedPlatform),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_codec;
+    use pulsar_shared::VideoCodec;
+
+    #[test]
+    fn keeps_requested_when_supported() {
+        let supported = [VideoCodec::H264, VideoCodec::Vp8];
+        assert_eq!(select_codec(VideoCodec::Vp8, &supported), VideoCodec::Vp8);
+    }
+
+    #[test]
+    fn falls_back_to_h264_when_requested_missing() {
+        let supported = [VideoCodec::Vp8];
+        assert_eq!(select_codec(VideoCodec::H264, &supported), VideoCodec::Vp8);
+    }
+
+    #[test]
+    fn h264_priority_on_empty_supported() {
+        assert_eq!(select_codec(VideoCodec::Vp8, &[]), VideoCodec::H264);
     }
 }

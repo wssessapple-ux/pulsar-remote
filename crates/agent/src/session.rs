@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 
 use crate::config::AgentConfig;
 use crate::input_channel::InputIngestor;
-use crate::platform::default_input;
+use crate::platform::{default_capture, default_encode, default_input};
 use crate::signaling::{BrokerConnection, SignalClientError};
 use crate::webrtc::WebrtcSession;
 
@@ -27,7 +27,7 @@ impl AgentSession {
     pub fn new(config: AgentConfig, agent_fingerprint: IdentityFingerprint) -> Self {
         let ingestor = Arc::new(Mutex::new(InputIngestor::new(default_input(
             config.mock_source,
-        ))));
+        )))));
         Self {
             config,
             agent_fingerprint,
@@ -130,11 +130,15 @@ impl AgentSession {
     /// 建立 PeerConnection，发起 Offer 并把本地 ICE 候选通道挂上。
     async fn start_webrtc(&mut self, conn: &mut BrokerConnection) -> Result<(), SignalClientError> {
         let (ice_tx, ice_rx) = mpsc::channel::<String>(16);
+        let capture = default_capture(self.config.mock_source);
+        let encoder = default_encode(self.config.mock_source);
         let session = WebrtcSession::new(
             self.ingestor.clone(),
             ice_tx,
             self.config.ice_servers.clone(),
             &self.config.session,
+            capture,
+            encoder,
         )
         .await
         .map_err(|e| SignalClientError::Io(e.to_string()))?;
