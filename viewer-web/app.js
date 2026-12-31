@@ -167,9 +167,12 @@ async function ensurePeerConnection() {
   };
 
   pc.ontrack = (event) => {
+    const track = event.track;
     remoteStream = event.streams[0];
     $('remote').srcObject = remoteStream;
-    status('已收到远端画面');
+    // 真机链路：Agent 编码出合法码流后，远端轨道 readyState 变 live，<video> 原生解码；
+    // 占位阶段轨道可能始终无有效帧，画面黑屏属预期。
+    status(`已收到远端画面（${track.kind} · ${track.readyState}）`);
   };
 
   // 通道由 Agent（Offerer）在 Offer 前创建，这里经 ondatachannel 接收。
