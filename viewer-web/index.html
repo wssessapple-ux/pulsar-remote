@@ -30,6 +30,8 @@
       <p id="status" class="status">未连接</p>
       <p id="fingerprint" class="meta"></p>
       <p id="session" class="meta"></p>
+      <p id="codec" class="meta"></p>
+      <p id="decoder" class="meta"></p>
       <p id="ios-note" class="note" hidden>
         当前为 iOS / Safari：WebRTC 与 H.264 解码互通需真机实测；若解码不通，先换桌面浏览器对照，不归因到采集链路。
       </p>
@@ -37,8 +39,8 @@
 
     <section class="card">
       <h2>远端画面</h2>
-      <video id="remote" autoplay playsinline></video>
-      <p class="note">V0 构建：采集→编码→轨道链路已按 trait 打通，当前 mock 后端喂占位码流、不产出合法帧；真实屏幕采集与编码器接入后，远端轨道由 <video> 原生解码渲染。下方为本地占位预览。</p>
+      <video id="remote" autoplay playsinline muted></video>
+      <p class="note">远端轨道经 WebRTC 交给浏览器原生管线解码（H.264 优先，VP8 兜底）：Agent 采集→编码→本地轨道→RTP/SRTP→本页 ontrack→原生解码渲染。mock 阶段喂占位码流、不产出合法帧，黑屏属预期；真实屏幕链路接通后此处出画面。下方为本地占位预览。</p>
       <h3>本地预览（未接入被控端时的占位画面）</h3>
       <video id="local" autoplay playsinline muted></video>
       <canvas id="mock" width="640" height="360" hidden></canvas>
