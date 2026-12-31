@@ -28,7 +28,11 @@ async fn main() {
 
     let broker_url =
         std::env::var("PULSAR_BROKER_URL").unwrap_or_else(|_| "ws://127.0.0.1:8080".to_string());
-    let code = std::env::var("PULSAR_CODE").unwrap_or_else(|_| PairingCode::generate().0);
+    // 留空（未设置或空串）都回退到自动生成，避免空配对码被 Broker 握手拒绝。
+    let code = std::env::var("PULSAR_CODE")
+        .ok()
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| PairingCode::generate().0);
     let masked = PairingCode(code.clone()).masked();
 
     let mut config = AgentConfig::default();
