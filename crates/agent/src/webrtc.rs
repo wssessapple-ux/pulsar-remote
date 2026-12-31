@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use pulsar_shared::{SessionConfig, VideoCodec};
+use pulsar_shared::{SessionConfig, VideoCodec, INPUT_DATACHANNEL_LABEL};
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
 use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MIME_TYPE_VP8};
@@ -116,6 +116,7 @@ fn video_codec(session: &SessionConfig) -> (RTCRtpCodec, PayloadType) {
 pub(crate) struct WebrtcSession {
     pc: Arc<dyn PeerConnection>,
     _video_track: Arc<TrackLocalStaticSample>,
+    _input_channel: Arc<dyn DataChannel>,
     feed_stop: Arc<AtomicBool>,
 }
 
@@ -140,7 +141,7 @@ impl WebrtcSession {
         let handler = Arc::new(PulsarHandler {
             runtime: runtime.clone(),
             ice_tx,
-            ingestor,
+            ingestor: ingestor.clone(),
         });
 
         let ice_servers: Vec<RTCIceServer> = ice_servers
@@ -169,6 +170,19 @@ impl WebrtcSession {
 
         let (video_track, ssrc, payload_type) = Self::attach_video_track(&pc, session).await?;
         let feed_stop = Arc::new(AtomicBool::new(false));
+
+        // Agent 作为 Offerer：必须在发出 Offer 前建一条本地数据通道，SCTP m-line
+        // 才会进入 SDP；否则对端建的通道无法协商，ondatachannel/on_data_channel 不触发。
+        let input_channel = pc
+            .create_data_channel(INPUT_DATACHANNEL_LABEL, None)
+            .await?;
+        Self::spawn_input_channel(
+            &runtime,
+            input_channel.clone(),
+            ingestor.clone(),
+            &feed_stop,
+        );
+
         Self::spawn_mock_feed(
             &runtime,
             &video_track,
@@ -181,6 +195,7 @@ impl WebrtcSession {
         Ok(Self {
             pc,
             _video_track: video_track,
+            _input_channel: input_channel,
             feed_stop,
         })
     }
@@ -257,6 +272,38 @@ impl WebrtcSession {
                 }
                 packet_ts = packet_ts.wrapping_add(1);
             }
+        }));
+    }
+
+    /// 轮询本地输入通道：把远端回传的键鼠报文回灌注入器，OnOpen/OnClose 记录状态。
+    fn spawn_input_channel(
+        runtime: &Arc<dyn Runtime>,
+        channel: Arc<dyn DataChannel>,
+        ingestor: Arc<Mutex<InputIngestor>>,
+        stop: &Arc<AtomicBool>,
+    ) {
+        let stop = Arc::clone(stop);
+        runtime.spawn(Box::pin(async move {
+            let label = channel.label().await.unwrap_or_default();
+            tracing::info!(%label, "本地输入通道已建立");
+            loop {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                match channel.poll().await {
+                    Some(DataChannelEvent::OnMessage(msg)) => {
+                        if let Ok(mut ingestor) = ingestor.lock() {
+                            ingestor.feed(&msg.data);
+                        }
+                    }
+                    Some(DataChannelEvent::OnOpen) => {
+                        tracing::info!(%label, "输入通道 OnOpen");
+                    }
+                    Some(DataChannelEvent::OnClose) | None => break,
+                    _ => {}
+                }
+            }
+            tracing::info!(%label, "输入通道已关闭");
         }));
     }
 
