@@ -2,7 +2,8 @@
 //! DataChannel 输入报文回灌。
 //!
 //! 本切片打通传输层信令、数据通道与一条本地视频轨道；真机屏幕采集、编码、
-//! 键鼠注入后端仍由 `platform` trait 隔离，当前轨道喂占位样本，真实码流后续接入。
+//! 键鼠注入后端由 `platform` trait 隔离，后台任务按「采集 → 编码 → 写轨道」喂送，
+//! 当前 mock 后端产出占位码流，真实编码器接入后出合法帧。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,7 @@ use webrtc::peer_connection::{
 use webrtc::runtime::{default_runtime, Runtime};
 
 use crate::input_channel::InputIngestor;
+use crate::platform::{CaptureBackend, EncodeBackend};
 
 /// WebRTC 会话错误。
 #[derive(Debug, thiserror::Error)]
@@ -112,6 +114,12 @@ fn video_codec(session: &SessionConfig) -> (RTCRtpCodec, PayloadType) {
     (codec, payload_type)
 }
 
+/// 喂送轨道所用的采集/编码后端，打包传入后台任务以收敛参数数量。
+struct FeedBackends {
+    capture: Box<dyn CaptureBackend>,
+    encoder: Box<dyn EncodeBackend>,
+}
+
 /// 单条 WebRTC 会话：持有 PeerConnection 与本地视频轨道，对外暴露协商与候选收发方法。
 pub(crate) struct WebrtcSession {
     pc: Arc<dyn PeerConnection>,
@@ -124,12 +132,15 @@ impl WebrtcSession {
     /// 建立 PeerConnection 与本地视频轨道。
     ///
     /// `ice_tx` 用于把本地收集到的 ICE 候选串回传信令；`ice_servers` 为 STUN/TURN
-    /// URL 列表；`session` 提供轨道编码与帧率。
+    /// URL 列表；`session` 提供轨道编码与帧率；`capture`/`encoder` 是采集与编码
+    /// 后端，后台任务按帧率循环「采集 → 编码 → 写轨道」。
     pub async fn new(
         ingestor: Arc<Mutex<InputIngestor>>,
         ice_tx: mpsc::Sender<String>,
         ice_servers: Vec<String>,
         session: &SessionConfig,
+        capture: Box<dyn CaptureBackend>,
+        encoder: Box<dyn EncodeBackend>,
     ) -> Result<Self, WebrtcError> {
         let runtime =
             default_runtime().ok_or_else(|| WebrtcError::Init("无可用异步运行时".to_string()))?;
@@ -183,13 +194,14 @@ impl WebrtcSession {
             &feed_stop,
         );
 
-        Self::spawn_mock_feed(
+        Self::spawn_pipeline_feed(
             &runtime,
             &video_track,
             &feed_stop,
             session,
             ssrc,
             payload_type,
+            FeedBackends { capture, encoder },
         );
 
         Ok(Self {
@@ -230,18 +242,27 @@ impl WebrtcSession {
         Ok((video_track, ssrc, payload_type))
     }
 
-    /// 喂占位样本的后台任务。
+    /// 采集 → 编码 → 写轨道的后台任务。
     ///
-    /// TODO(真机采集/编码): 占位黑帧后续由采集→编码链路产出的真实样本替换；
-    /// 当前仅保证轨道在协商后持续有样本可发，浏览器端能收到 ontrack 画面流。
-    fn spawn_mock_feed(
+    /// 按帧率循环：采集一帧 → 交编码后端编码 → 把编码块作为样本写入轨道。
+    /// 采集/编码失败只记 warn 跳过本帧，不让平台占位错误打断会话。真实编码器接入后，
+    /// 这里产出合法 H.264/VP8 码流，浏览器 `ontrack` 收到轨道后由 `<video>` 原生解码渲染。
+    ///
+    /// TODO(异步编码器): 采集/编码当前是同步调用，会阻塞本后台任务；后续编码器接入
+    /// 时把编码产物走异步通道（mpsc）回写，避免编码耗时拖慢采集节拍。
+    fn spawn_pipeline_feed(
         runtime: &Arc<dyn Runtime>,
         video_track: &Arc<TrackLocalStaticSample>,
         stop: &Arc<AtomicBool>,
         session: &SessionConfig,
         ssrc: SSRC,
         payload_type: PayloadType,
+        backends: FeedBackends,
     ) {
+        let FeedBackends {
+            mut capture,
+            mut encoder,
+        } = backends;
         let track = Arc::clone(video_track);
         let stop = Arc::clone(stop);
         let fps = session.fps.as_fps().max(1);
@@ -255,8 +276,22 @@ impl WebrtcSession {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
+                let frame = match capture.capture_frame() {
+                    Ok(frame) => frame,
+                    Err(e) => {
+                        tracing::warn!(%e, "采集失败，跳过本帧");
+                        continue;
+                    }
+                };
+                let chunk = match encoder.encode(&frame) {
+                    Ok(chunk) => chunk,
+                    Err(e) => {
+                        tracing::warn!(%e, "编码失败，跳过本帧");
+                        continue;
+                    }
+                };
                 let sample = Sample {
-                    data: Bytes::from(vec![0u8; 128]),
+                    data: Bytes::from(chunk.bytes),
                     timestamp: Instant::now(),
                     duration: frame_duration,
                     packet_timestamp: packet_ts,
