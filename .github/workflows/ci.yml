@@ -62,6 +62,30 @@ jobs:
           name: pulsar-agent-windows
           path: target/release/pulsar-agent.exe
 
+  build-agent-linux:
+    name: Build Agent (Linux release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release
+        run: cargo build --release -p pulsar-agent
+      - name: Size gate (< 20 MB)
+        run: |
+          SIZE=$(stat -c%s target/release/pulsar-agent)
+          LIMIT=20971520
+          if [ "$SIZE" -gt "$LIMIT" ]; then
+            echo "agent ${SIZE}B exceeds ${LIMIT}B"
+            exit 1
+          fi
+          echo "agent: $((SIZE/1024)) KB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulsar-agent-linux
+          path: target/release/pulsar-agent
+
   check-agent-win7:
     name: Check Agent (Windows 7 target, exploratory)
     # 老旧 Windows 兼容性前置核查：win7 目标无预编译 std，需 nightly + build-std。
