@@ -18,8 +18,9 @@ debug = false
 overflow-checks = false
 
 # 体积门禁目标（CI 里再硬校验）：Agent 单 exe 先红线 20MB，后续收紧。
+# 阶段对应：V0 收口后进入 V1 可用化，版本号 0.2.0。
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 # 许可证为 MITNC-1.1（MIT + No Capture，自定义 SPDX: LicenseRef-MITNC-1.1），
 # 非标准 SPDX 标识，因此各 crate 用 license-file 指向根目录 LICENSE，
