@@ -8,7 +8,7 @@
 //! [`select_codec`] 与各平台后端的 `preferred_codec` 上落地；真实编码器库接入属
 //! 后续平台里程碑，当前占位后端不产出合法码流。
 
-use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
+use pulsar_shared::{InputEvent, PulsarError, SessionConfig, VideoCodec};
 
 use crate::mock::{MockCapture, MockEncode, MockInput};
 
@@ -93,6 +93,7 @@ impl InputBackend for UnsupportedPlatform {
 
 pub mod linux;
 pub mod macos;
+pub mod openh264;
 pub mod win;
 
 // Linux 采集器持有 Xlib 裸指针句柄（在 Mutex 保护下串行访问），不自动实现 Send；
@@ -115,13 +116,25 @@ pub fn default_capture(mock_source: bool) -> Box<dyn CaptureBackend> {
 }
 
 /// 编码后端选择：`mock_source` 为真时用模拟码流，否则按目标平台选真实后端。
-pub fn default_encode(mock_source: bool) -> Box<dyn EncodeBackend> {
+///
+/// Linux 非 mock 接 OpenH264 软编；初始化失败回退占位编码器，不让会话在启动时崩。
+/// Windows/macOS 编码后端仍为占位，待对应平台里程碑接入。
+pub fn default_encode(mock_source: bool, session: &SessionConfig) -> Box<dyn EncodeBackend> {
     if mock_source {
         Box::new(MockEncode::default())
     } else {
         match std::env::consts::OS {
             "windows" => Box::new(win::WindowsEncode),
-            "linux" => Box::new(linux::LinuxEncode {}),
+            "linux" => {
+                match openh264::OpenH264Encoder::new(session.max_bitrate_kbps, session.fps.as_fps())
+                {
+                    Ok(encoder) => Box::new(encoder),
+                    Err(e) => {
+                        tracing::warn!(%e, "OpenH264 初始化失败，回退占位编码器");
+                        Box::new(UnsupportedPlatform)
+                    }
+                }
+            }
             "macos" => Box::new(macos::MacosEncode),
             _ => Box::new(UnsupportedPlatform),
         }

@@ -25,9 +25,8 @@ pub struct AgentSession {
 
 impl AgentSession {
     pub fn new(config: AgentConfig, agent_fingerprint: IdentityFingerprint) -> Self {
-        let ingestor = Arc::new(Mutex::new(InputIngestor::new(default_input(
-            config.mock_source,
-        )))));
+        let backend = default_input(config.mock_source);
+        let ingestor = Arc::new(Mutex::new(InputIngestor::new(backend)));
         Self {
             config,
             agent_fingerprint,
@@ -131,7 +130,7 @@ impl AgentSession {
     async fn start_webrtc(&mut self, conn: &mut BrokerConnection) -> Result<(), SignalClientError> {
         let (ice_tx, ice_rx) = mpsc::channel::<String>(16);
         let capture = default_capture(self.config.mock_source);
-        let encoder = default_encode(self.config.mock_source);
+        let encoder = default_encode(self.config.mock_source, &self.config.session);
         let session = WebrtcSession::new(
             self.ingestor.clone(),
             ice_tx,
