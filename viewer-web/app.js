@@ -45,6 +45,37 @@ function isIos() {
   return /iPad|iPhone|iPod/.test(navigator.userAgent);
 }
 
+// 探测浏览器原生 WebRTC 解码能力：WebRTC 不暴露可手动调用的 H.264/VP8 解码器，
+// 解码由浏览器内置管线完成；这里只读取接收端能力集，判断 H.264 / VP8 是否可解。
+function probeDecoderCapabilities() {
+  if (typeof RTCRtpReceiver === 'undefined' || typeof RTCRtpReceiver.getCapabilities !== 'function') {
+    return { h264: null, vp8: null, list: [] };
+  }
+  const caps = RTCRtpReceiver.getCapabilities('video');
+  const list = (caps && caps.codecs ? caps.codecs : []).map((c) => c.mimeType);
+  const has = (mime) => list.some((m) => m.toLowerCase() === mime);
+  return { h264: has('video/H264'), vp8: has('video/VP8'), list };
+}
+
+// 读取当前会话接收端实际协商出的编码 MIME（如 video/H264），用于在界面上展示解码格式。
+function describeNegotiatedCodec() {
+  if (!pc || !pc.getReceivers) return;
+  const receiver = pc.getReceivers()[0];
+  if (!receiver) return;
+  const codecs = (receiver.getParameters().codecs) || [];
+  const mime = codecs.map((c) => c.mimeType).find(Boolean);
+  if (mime) {
+    $('codec').textContent = `协商编码：${mime}`;
+  }
+}
+
+const decoderCaps = probeDecoderCapabilities();
+if (decoderCaps.h264 === false) {
+  $('decoder').textContent = '本浏览器能力集未见 H.264；若对端只发 H.264，将无法解码（可换 Chrome/Edge/Safari 对照）。';
+} else if (decoderCaps.h264 === true) {
+  $('decoder').textContent = `浏览器解码能力：${decoderCaps.list.join(' · ')}`;
+}
+
 if (isIos()) {
   $('ios-note').hidden = false;
 }
@@ -168,11 +199,28 @@ async function ensurePeerConnection() {
 
   pc.ontrack = (event) => {
     const track = event.track;
-    remoteStream = event.streams[0];
-    $('remote').srcObject = remoteStream;
-    // 真机链路：Agent 编码出合法码流后，远端轨道 readyState 变 live，<video> 原生解码；
-    // 占位阶段轨道可能始终无有效帧，画面黑屏属预期。
+    remoteStream = event.streams[0] || new MediaStream([track]);
+    const video = $('remote');
+    video.srcObject = remoteStream;
+
+    // 轨道生命周期：暂停/恢复/结束都回显到状态行，避免黑屏时无法判断是没出帧还是轨道断了。
+    track.onmute = () => status('远端轨道暂停（muted，暂未出帧）');
+    track.onunmute = () => status('远端轨道恢复出帧');
+    track.onended = () => status('远端轨道结束');
+
+    // 播放/解码反馈：缓冲、开始播放、出错分别回显；解码失败优先看浏览器 Console。
+    video.onwaiting = () => status('远端画面缓冲中…');
+    video.onplaying = () => {
+      status('远端画面播放中');
+      describeNegotiatedCodec();
+    };
+    video.onerror = () => status(`解码/播放出错：${video.error ? video.error.message : '未知错误'}`);
+
+    // 自动播放策略：本链路无音频轨，远端视频已置 muted；play() 被拒（受限策略）只提示手动点画面。
+    video.play().catch((err) => status(`自动播放被限制：${err.message}，可点击画面后手动播放`));
+
     status(`已收到远端画面（${track.kind} · ${track.readyState}）`);
+    describeNegotiatedCodec();
   };
 
   // 通道由 Agent（Offerer）在 Offer 前创建，这里经 ondatachannel 接收。
@@ -182,6 +230,7 @@ async function ensurePeerConnection() {
 
   pc.onconnectionstatechange = () => {
     if (pc) status(`WebRTC 状态：${pc.connectionState}`);
+    if (pc && pc.connectionState === 'connected') describeNegotiatedCodec();
   };
 }
 
@@ -292,6 +341,7 @@ function disconnect() {
     remoteStream = null;
   }
   $('remote').srcObject = null;
+  $('codec').textContent = '';
   status('未连接');
 }
 
