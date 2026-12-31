@@ -17,9 +17,6 @@ function defaultBrokerUrl() {
 }
 $('broker-url').value = defaultBrokerUrl();
 
-// 与 pulsar_shared::INPUT_DATACHANNEL_LABEL 保持一致。
-const INPUT_DATACHANNEL_LABEL = 'pulsar-input';
-
 // 默认 STUN 服务器，与 Agent 侧 DEFAULT_STUN_URLS 对齐；跨设备打洞兜底，
 // 自建 TURN 中继后续接入。回环自测不依赖 STUN，host 候选即可连通。
 const DEFAULT_ICE_SERVERS = [
@@ -175,6 +172,7 @@ async function ensurePeerConnection() {
     status('已收到远端画面');
   };
 
+  // 通道由 Agent（Offerer）在 Offer 前创建，这里经 ondatachannel 接收。
   pc.ondatachannel = (event) => {
     wireInputChannel(event.channel);
   };
@@ -182,10 +180,6 @@ async function ensurePeerConnection() {
   pc.onconnectionstatechange = () => {
     if (pc) status(`WebRTC 状态：${pc.connectionState}`);
   };
-
-  // Viewer 主动创建输入通道；Agent 侧对端通道由 ondatachannel 接收。
-  const channel = pc.createDataChannel(INPUT_DATACHANNEL_LABEL);
-  wireInputChannel(channel);
 }
 
 async function handleMessage(msg) {
