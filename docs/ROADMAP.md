@@ -12,7 +12,7 @@
 - 协议层：配对码高熵生成、指纹核对、会话/编码协商、错误类型；
 - Broker 配对码临时注册表与 TTL 清理；
 - Agent 平台 trait、监听地址两档、模拟采集源、急停与埋点；
-- Linux 采集（X11 `XGetImage`）与注入（uinput 虚拟键鼠）后端已落地；macOS 后端仍为占位。
+- Linux 采集（X11 `XGetImage`）与注入（uinput 虚拟键鼠）后端已落地；Linux 非 mock 编码接 OpenH264 软编（H.264）；Windows/macOS 后端仍为占位。
 
 **待接入**
 - WebRTC 会话握手与媒体通道；信令网络传输；真机采集/编码/输入注入后端。
@@ -52,7 +52,7 @@
 - 能力逐项授权；会话密钥轮换；审计日志扩展；供应链 SBOM 与签名发布。
 
 **跨平台初步**
-- Linux：X11 截屏采集与 uinput 键鼠注入已落地（代码层）；待补编码器选型（软编/VA-API/NVENC）、PipeWire/Wayland 采集与真机 VM 回归；
+- Linux：X11 截屏采集与 uinput 键鼠注入已落地（代码层）；编码已接 OpenH264 软编（H.264），硬件编码（VA-API/NVENC）留待后续；PipeWire/Wayland 采集与真机 VM 回归待补；
 - macOS 原型（CGDisplayStream + CGEvent，权限模型单独验证）。
 
 **V2 不做**
