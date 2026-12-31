@@ -6,11 +6,11 @@
 //!   写成 evdev 事件。需要可写 `/dev/uinput`（通常 root，或在 `input` 组）。
 //! - **Wayland**：合成器限制下 X11 抓取拿不到桌面；检测到 Wayland 会话时直接报错，
 //!   提示使用 X11 会话。
-//! - **编码**：编码器（软编/VA-API/NVENC）属独立决策，本模块先不接；
-//!   [`LinuxEncode`] 保留 trait 位，待编码器选型落地后补实现。
+//! - **编码**：本模块只负责采集与注入；编码走共享的 OpenH264 软编后端
+//!   （`platform::openh264`），H.264 输出。
 
-use super::{CaptureBackend, EncodeBackend, EncodedChunk, Frame, InputBackend};
-use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
+use super::{CaptureBackend, Frame, InputBackend};
+use pulsar_shared::{InputEvent, PulsarError};
 
 #[cfg(target_os = "linux")]
 use std::sync::Mutex;
@@ -592,30 +592,6 @@ impl CaptureBackend for LinuxCapture {
         Err(PulsarError::Platform(
             "Linux 采集后端仅在 Linux 目标可用".to_string(),
         ))
-    }
-}
-
-/// Linux 编码后端占位：编码器选型落地后补软编/硬件编码。
-#[derive(Default)]
-pub struct LinuxEncode;
-
-impl EncodeBackend for LinuxEncode {
-    #[cfg(target_os = "linux")]
-    fn encode(&mut self, _frame: &Frame) -> Result<EncodedChunk, PulsarError> {
-        Err(PulsarError::Platform(
-            "Linux 编码器待接入（软编/VA-API/NVENC 选型落地后实现）".to_string(),
-        ))
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn encode(&mut self, _frame: &Frame) -> Result<EncodedChunk, PulsarError> {
-        Err(PulsarError::Platform(
-            "Linux 编码后端仅在 Linux 目标可用".to_string(),
-        ))
-    }
-
-    fn preferred_codec(&self) -> VideoCodec {
-        VideoCodec::H264
     }
 }
 
