@@ -17,6 +17,14 @@ allow = [
     "BSD-3-Clause",
     "Unicode-3.0",
     "ISC",
+    # Boost 1.0（arboard/clipboard-win/error-code）
+    "BSL-1.0",
+    # SIL OFL 1.1（egui 捆绑字体）
+    "OFL-1.1",
+    # zlib License（glow/slotmap 等）
+    "Zlib",
+    # LicenseRef：egui 兜底字体为 UFL 1.0，非 SPDX 标识，按引用名放行
+    "LicenseRef-UFL-1.0",
 ]
 confidence-threshold = 0.9
 # 本仓自身是 MITNC-1.1（自定义 SPDX 标识，走 license-file），且 publish = false，
