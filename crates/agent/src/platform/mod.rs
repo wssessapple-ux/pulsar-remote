@@ -1,12 +1,12 @@
 //! 平台后端 trait 接口。
 //!
 //! 采集、编码、输入注入按 trait 隔离；Windows / Linux / macOS 各自提供实现，
-//! Agent 编排层不直接调用平台 API。Linux 采集/注入已落地，Windows/macOS 仍为占位。
+//! Agent 编排层不直接调用平台 API。Windows / Linux 采集/注入已落地，macOS 仍为占位。
 //!
 //! 编码器选型：`EncodeBackend` 是编码后端抽象，具体实现可挂软编（开源 H.264/VP8）
 //! 或硬件编（NVENC / VA-API / VideoToolbox / Media Foundation）。选型策略在
-//! [`select_codec`] 与各平台后端的 `preferred_codec` 上落地；真实编码器库接入属
-//! 后续平台里程碑，当前占位后端不产出合法码流。
+//! [`select_codec`] 与各平台后端的 `preferred_codec` 上落地；当前 Windows/Linux
+//! 复用 OpenH264 软编 H.264，硬件编码留待后续平台里程碑。
 
 use pulsar_shared::{InputEvent, PulsarError, SessionConfig, VideoCodec};
 
@@ -117,26 +117,27 @@ pub fn default_capture(mock_source: bool) -> Box<dyn CaptureBackend> {
 
 /// 编码后端选择：`mock_source` 为真时用模拟码流，否则按目标平台选真实后端。
 ///
-/// Linux 非 mock 接 OpenH264 软编；初始化失败回退占位编码器，不让会话在启动时崩。
-/// Windows/macOS 编码后端仍为占位，待对应平台里程碑接入。
+/// Windows / Linux 非 mock 复用 OpenH264 软编 H.264；初始化失败回退占位编码器，
+/// 不让会话在启动时崩。macOS 编码后端仍为占位，待对应平台里程碑接入。
 pub fn default_encode(mock_source: bool, session: &SessionConfig) -> Box<dyn EncodeBackend> {
     if mock_source {
         Box::new(MockEncode::default())
     } else {
         match std::env::consts::OS {
-            "windows" => Box::new(win::WindowsEncode),
-            "linux" => {
-                match openh264::OpenH264Encoder::new(session.max_bitrate_kbps, session.fps.as_fps())
-                {
-                    Ok(encoder) => Box::new(encoder),
-                    Err(e) => {
-                        tracing::warn!(%e, "OpenH264 初始化失败，回退占位编码器");
-                        Box::new(UnsupportedPlatform)
-                    }
-                }
-            }
+            "windows" | "linux" => soft_encoder(session),
             "macos" => Box::new(macos::MacosEncode),
             _ => Box::new(UnsupportedPlatform),
+        }
+    }
+}
+
+/// OpenH264 软编后端构造；初始化失败回退占位编码器。
+fn soft_encoder(session: &SessionConfig) -> Box<dyn EncodeBackend> {
+    match openh264::OpenH264Encoder::new(session.max_bitrate_kbps, session.fps.as_fps()) {
+        Ok(encoder) => Box::new(encoder),
+        Err(e) => {
+            tracing::warn!(%e, "OpenH264 初始化失败，回退占位编码器");
+            Box::new(UnsupportedPlatform)
         }
     }
 }

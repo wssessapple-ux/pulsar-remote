@@ -13,10 +13,10 @@
 - Broker 配对码临时注册表与 TTL 清理；
 - Agent 平台 trait、监听地址两档、模拟采集源、急停与埋点；
 - WebRTC 会话握手、本地视频轨道、STUN 配置与 DataChannel 键鼠回传链路；
-- Linux 采集（X11 `XGetImage`）与注入（uinput 虚拟键鼠）后端已落地；Linux 非 mock 编码接 OpenH264 软编（H.264）；浏览器接收端 H.264/VP8 原生解码链路、能力探测、协商编码回显与状态反馈已补齐；Windows/macOS 后端仍为占位。
+- Linux 采集（X11 `XGetImage`）/注入（uinput）、Windows 采集（GDI `BitBlt`）/注入（SendInput）后端已落地；两端非 mock 编码接 OpenH264 软编（H.264）；浏览器接收端 H.264/VP8 原生解码链路、能力探测、协商编码回显与状态反馈已补齐；macOS 后端仍为占位。
 
 **V0 遗留（进入 V1 前回归）**
-- 真机/虚机出真实码流后，浏览器解码出画面回归；Windows/macOS 采集/编码/注入后端仍为占位。
+- 真机/虚机出真实码流后，浏览器解码出画面回归；Windows 采集/注入已代码落地待真机回归，macOS 采集/编码/注入后端仍为占位。
 
 **测试方案**
 
@@ -62,6 +62,7 @@ V0 局域网闭环在代码层收口后进入本阶段；目标是把内网可�
 
 **跨平台初步**
 - Linux：X11 截屏采集与 uinput 键鼠注入已落地（代码层）；编码已接 OpenH264 软编（H.264），硬件编码（VA-API/NVENC）留待后续；PipeWire/Wayland 采集与真机 VM 回归待补；
+- Windows：GDI BitBlt 单主屏采集与 SendInput 键鼠注入已落地（代码层）；编码复用 OpenH264 软编；真机回归、多显示器/高分屏坐标映射、DXGI Desktop Duplication 升级待补；
 - macOS 原型（CGDisplayStream + CGEvent，权限模型单独验证）。
 
 **V2 不做**

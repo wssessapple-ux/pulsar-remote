@@ -24,7 +24,7 @@ crates/
 ├── shared/      # 协议：配对码/指纹/输入事件/会话参数/错误类型
 ├── broker/      # 信令注册表（配对码临时映射）+ 可执行入口
 ├── agent/       # 被控端：编排/配置/运行时/模拟源/平台 trait
-│   └── platform/ # win / linux / macos 后端（linux 采集/注入已落地，余为占位）
+│   └── platform/ # win / linux / macos 后端（win/linux 采集/注入已落地，macos 占位）
 └── viewer-web/  # 纯静态浏览器主控
 docs/            # 架构、路线图、验收清单
 ```
@@ -33,11 +33,11 @@ docs/            # 架构、路线图、验收清单
 
 - 协议层：配对码高熵生成、指纹核对、会话/编码协商、信令报文（配对/Offer/Answer/ICE/Bye/Error）与长度校验，含单测；
 - Broker：配对码临时注册表、TTL 过期清理；WebSocket 信令房间双槽位双向转发，含回环集成测试；主控静态页编译期嵌入，浏览器直接打开 Broker 地址即可接入；
-- Agent：Broker 信令客户端、配对会话编排（收到请求回批准）、采集/编码/输入后端 trait、监听地址两档、模拟采集源、急停与埋点；本机 egui/eframe 图形面板（状态/指纹/会话参数/配对码复制/尾部日志，可进程内一键拉起 Broker、启停会话），`--headless` 保留原命令行模式；DataChannel 键鼠事件接收链路（解析/校验/注入计数，含单测）；WebRTC PeerConnection 封装、「采集 → 编码 → 写轨道」后台链路与 STUN 配置；编码选型按 H.264 优先 / VP8 兜底；Linux 采集（X11 `XGetImage`）与注入（uinput 虚拟键鼠）后端已落地，Linux 非 mock 编码接 OpenH264 软编（H.264，单线程、目标码率/帧率取自会话配置）；
+- Agent：Broker 信令客户端、配对会话编排（收到请求回批准）、采集/编码/输入后端 trait、监听地址两档、模拟采集源、急停与埋点；本机 egui/eframe 图形面板（状态/指纹/会话参数/配对码复制/尾部日志，可进程内一键拉起 Broker、启停会话），`--headless` 保留原命令行模式；DataChannel 键鼠事件接收链路（解析/校验/注入计数，含单测）；WebRTC PeerConnection 封装、「采集 → 编码 → 写轨道」后台链路与 STUN 配置；编码选型按 H.264 优先 / VP8 兜底；Linux 采集（X11 `XGetImage`）与注入（uinput 虚拟键鼠）、Windows 采集（GDI `BitBlt` 单主屏幕）与注入（SendInput 合成键鼠）后端已落地，两端非 mock 编码都接 OpenH264 软编（H.264，单线程、目标码率/帧率取自会话配置）；
 - Viewer：浏览器页面骨架（Broker 接入、配对流程、RTCPeerConnection、ICE 交换、本地占位预览）、`ontrack` 远端轨道原生解码链路、解码能力探测、协商编码回显、轨道生命周期与缓冲/错误状态反馈、输入通道 DataChannel 回传键鼠事件、H.264 优先协商、默认 STUN 对齐、iOS/Safari 兼容提示；
-- Windows/macOS 采集/编码后端仍为 trait 占位；Linux 采集→软编链路已在代码层接通，真实画面与键鼠待 VM 真机实测。
+- Windows 采集（GDI BitBlt 单主屏幕）/注入（SendInput）、Linux 采集（X11）/注入（uinput）已代码落地，两端非 mock 都接 OpenH264 软编 H.264；真实画面与键鼠待真机/虚机回归，macOS 后端仍为 trait 占位。
 
-> 待接入：Windows/macOS 采集与编码后端（DXGI Desktop Duplication / CGDisplayStream / 系统编码等，需在对应平台编译调试）；mock 采集源仍喂占位码流，Linux 非 mock 路径走 OpenH264 产出合法 H.264；浏览器接收链路已就绪，待合法码流进入后出真实画面。
+> 待接入：macOS 采集/编码/注入后端（CGDisplayStream / VideoToolbox / CGEvent）；Windows 采集后续升级 DXGI Desktop Duplication（低延迟/多屏/硬件加速）；mock 采集源仍喂占位码流，非 mock 路径走 OpenH264 产出合法 H.264；浏览器接收链路已就绪，待合法码流进入后出真实画面。
 
 ## 开发
 

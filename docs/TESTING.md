@@ -1,6 +1,6 @@
 # 真机回环冒烟测试（V0 构建）
 
-> 面向单台 Windows 机器的同机回环自测。这版验证配对/信令链路与 WebRTC 轨道；Linux 虚机非 mock 路径已接 OpenH264 软编（H.264），Windows 回环仍走模拟占位源。
+> 面向单台 Windows 机器的同机回环自测。这版验证配对/信令链路与 WebRTC 轨道；Windows 非 mock 路径已接 GDI 采集 + SendInput 注入 + OpenH264 软编（H.264），Linux 为 X11 采集 + uinput + OpenH264，均待真机/虚机回归。
 
 ## 这版能测什么 / 不能测什么
 
@@ -11,9 +11,11 @@
 - 信令错误、挂断（Bye）链路。
 
 **不能测（尚未接入，属预期）**
-- 远端真实画面：Linux 非 mock 路径采集→OpenH264 软编→轨道链路已接通；Windows 回环仍走 mock 占位源、不产出合法帧；Windows/macOS 采集后端未接，浏览器在对应平台暂收不到可解码画面；
-- 键鼠真实注入：Linux uinput 后端已落地，Windows/macOS 真实注入后端未接；
+- 远端真实画面：Windows GDI BitBlt 采集、Linux X11 采集已代码落地，两端非 mock 都接 OpenH264 软编 H.264；真机/虚机是否出浏览器可解画面待回归；macOS 采集/编码后端仍为占位；
+- 键鼠真实注入：Linux uinput、Windows SendInput 后端已落地，真机注入效果待回归；macOS 注入后端占位；
 - 局域网跨设备、NAT 穿透与中继兜底（STUN 已配默认值，TURN 中继未接入）。
+
+> Windows 当前为 GDI BitBlt 单主屏幕采集；DXGI Desktop Duplication（低延迟/多屏/硬件加速）留待后续。UAC 提权桌面、锁屏界面 GDI 抓不到，属预期边界。
 
 ## 产物准备（CI Actions 下载）
 
@@ -105,5 +107,5 @@ Linux 后端（X11 截屏 + uinput 注入）已在代码层接通，可用 Linux
 ## 已知边界
 
 - 指纹是临时桩 `agent-local` / `viewer-local`，TOFU 长期身份密钥与指纹生成在安全切片落地；
-- 真实媒体链路：Linux 采集/注入与 OpenH264 软编已在代码层接通，Windows/macOS 屏幕采集与编码后端在下一切片；mock 源仍喂占位码流，看不到真实画面属预期，不归因到采集链路；
+- 真实媒体链路：Windows GDI 采集 / SendInput 注入、Linux X11 采集 / uinput 注入与两端 OpenH264 软编已在代码层接通，真机/虚机出真实画面与注入效果待回归；macOS 后端仍占位；mock 源仍喂占位码流，看不到真实画面属预期，不归因到采集链路；
 - iOS/Safari 这版只观察连接流程；解码互通要等媒体通道接入后再验，不通先记浏览器兼容问题，换桌面浏览器对照。

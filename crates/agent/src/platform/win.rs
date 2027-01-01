@@ -1,40 +1,512 @@
-//! Windows 被控后端占位（V0 未实现）。
+//! Windows 被控后端：GDI 截屏采集 + SendInput 键鼠注入。
 //!
-//! 真机采集（Graphics Capture / DXGI Duplication）、MF 硬件编码、SendInput 注入
-//! 在后续里程碑落地；当前接口位先接好，编排层通过 trait 调用。
+//! - **采集**：GDI `BitBlt` 把主屏幕复制到兼容位图，`GetDIBits` 取 32bpp BGRA，
+//!   解包为 RGBA [`Frame`]。当前只覆盖主显示器；DXGI Desktop Duplication（低延迟、
+//!   多屏、硬件加速）留待后续里程碑。
+//! - **注入**：`SendInput` 合成鼠标移动/按键/滚轮与键盘按键；浏览器 `keyCode` 映射
+//!   到 Win32 虚拟键码（VK）。
+//! - **编码**：复用跨平台 OpenH264 软编（见 `platform::openh264`），本模块不另建编码器。
+//!
+//! 已知边界：UAC 提权桌面、锁屏界面 GDI 抓不到；多显示器与高分屏坐标映射后续补。
 
-use super::{CaptureBackend, EncodeBackend, EncodedChunk, Frame, InputBackend};
-use pulsar_shared::{InputEvent, PulsarError, VideoCodec};
+use super::{CaptureBackend, Frame, InputBackend};
+use pulsar_shared::{InputEvent, MouseButton, PulsarError};
 
+#[cfg(target_os = "windows")]
+use std::sync::Mutex;
+
+// ---------------------------------------------------------------------------
+// Windows 原生实现（仅 Windows 目标编译）
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "windows")]
+mod imp {
+    use std::ffi::c_void;
+    use std::os::raw::{c_int, c_uint};
+
+    use super::Frame;
+
+    type HDC = *mut c_void;
+    type HBITMAP = *mut c_void;
+    type HGDIOBJ = *mut c_void;
+    type HWND = *mut c_void;
+
+    const SRCCOPY: u32 = 0x00CC0020;
+    const DIB_RGB_COLORS: u32 = 0;
+    const BI_RGB: u32 = 0;
+    const SM_CXSCREEN: c_int = 0;
+    const SM_CYSCREEN: c_int = 1;
+
+    #[repr(C)]
+    pub struct BitmapInfoHeader {
+        pub bi_size: u32,
+        pub bi_width: i32,
+        pub bi_height: i32,
+        pub bi_planes: u16,
+        pub bi_bit_count: u16,
+        pub bi_compression: u32,
+        pub bi_size_image: u32,
+        pub bi_x_pels_per_meter: i32,
+        pub bi_y_pels_per_meter: i32,
+        pub bi_clr_used: u32,
+        pub bi_clr_important: u32,
+    }
+
+    #[repr(C)]
+    pub struct BitmapInfo {
+        pub bmi_header: BitmapInfoHeader,
+        pub bmi_colors: [u32; 1],
+    }
+
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateCompatibleDC(hdc: HDC) -> HDC;
+        fn DeleteDC(hdc: HDC) -> c_int;
+        fn CreateCompatibleBitmap(hdc: HDC, w: c_int, h: c_int) -> HBITMAP;
+        fn SelectObject(hdc: HDC, obj: HGDIOBJ) -> HGDIOBJ;
+        fn DeleteObject(obj: HGDIOBJ) -> c_int;
+        fn BitBlt(
+            hdc: HDC,
+            x: c_int,
+            y: c_int,
+            w: c_int,
+            h: c_int,
+            src: HDC,
+            sx: c_int,
+            sy: c_int,
+            rop: u32,
+        ) -> c_int;
+        fn GetDIBits(
+            hdc: HDC,
+            bmp: HBITMAP,
+            start: c_uint,
+            lines: c_uint,
+            bits: *mut c_void,
+            info: *mut BitmapInfo,
+            usage: u32,
+        ) -> c_int;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetDC(hwnd: HWND) -> HDC;
+        fn ReleaseDC(hwnd: HWND, hdc: HDC) -> c_int;
+        fn GetSystemMetrics(index: c_int) -> c_int;
+    }
+
+    /// 主屏幕尺寸（宽, 高）。
+    pub fn screen_size() -> (i32, i32) {
+        unsafe {
+            (
+                GetSystemMetrics(SM_CXSCREEN),
+                GetSystemMetrics(SM_CYSCREEN),
+            )
+        }
+    }
+
+    /// 复用的 GDI 设备上下文；随采集器持有，Drop 时释放。
+    pub struct CaptureDc {
+        screen: HDC,
+        mem: HDC,
+        width: c_int,
+        height: c_int,
+    }
+
+    impl CaptureDc {
+        pub fn open() -> Result<Self, PulsarError> {
+            // HWND 为 NULL 取整个屏幕的 DC。
+            let screen = unsafe { GetDC(std::ptr::null_mut()) };
+            if screen.is_null() {
+                return Err(PulsarError::Platform("GetDC(屏幕) 返回空 DC".to_string()));
+            }
+            let mem = unsafe { CreateCompatibleDC(screen) };
+            if mem.is_null() {
+                unsafe { ReleaseDC(std::ptr::null_mut(), screen) };
+                return Err(PulsarError::Platform("CreateCompatibleDC 失败".to_string()));
+            }
+            let (width, height) = screen_size();
+            if width <= 0 || height <= 0 {
+                unsafe {
+                    DeleteDC(mem);
+                    ReleaseDC(std::ptr::null_mut(), screen);
+                }
+                return Err(PulsarError::Platform("屏幕尺寸读取失败".to_string()));
+            }
+            Ok(Self {
+                screen,
+                mem,
+                width,
+                height,
+            })
+        }
+
+        pub fn grab(&self) -> Result<Frame, PulsarError> {
+            let w = self.width;
+            let h = self.height;
+            let bmp = unsafe { CreateCompatibleBitmap(self.screen, w, h) };
+            if bmp.is_null() {
+                return Err(PulsarError::Platform(
+                    "CreateCompatibleBitmap 失败".to_string(),
+                ));
+            }
+            let old = unsafe { SelectObject(self.mem, bmp as HGDIOBJ) };
+
+            let copied = unsafe { BitBlt(self.mem, 0, 0, w, h, self.screen, 0, 0, SRCCOPY) };
+            if copied == 0 {
+                unsafe {
+                    SelectObject(self.mem, old);
+                    DeleteObject(bmp);
+                }
+                return Err(PulsarError::Platform("BitBlt 截屏失败".to_string()));
+            }
+
+            let mut buf = vec![0u8; (w as usize) * (h as usize) * 4];
+            let mut info = BitmapInfo {
+                bmi_header: BitmapInfoHeader {
+                    bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+                    bi_width: w,
+                    bi_height: h,
+                    bi_planes: 1,
+                    bi_bit_count: 32,
+                    bi_compression: BI_RGB,
+                    bi_size_image: 0,
+                    bi_x_pels_per_meter: 0,
+                    bi_y_pels_per_meter: 0,
+                    bi_clr_used: 0,
+                    bi_clr_important: 0,
+                },
+                bmi_colors: [0; 1],
+            };
+
+            let rows = unsafe {
+                GetDIBits(
+                    self.mem,
+                    bmp,
+                    0,
+                    h as c_uint,
+                    buf.as_mut_ptr() as *mut c_void,
+                    &mut info,
+                    DIB_RGB_COLORS,
+                )
+            };
+            unsafe {
+                SelectObject(self.mem, old);
+                DeleteObject(bmp);
+            }
+            if rows == 0 {
+                return Err(PulsarError::Platform("GetDIBits 取位图失败".to_string()));
+            }
+
+            // GetDIBits 32bpp 为 BGRA、自下而上；这里转成 RGBA、自上而下的 Frame。
+            let mut data = vec![0u8; (w as usize) * (h as usize) * 4];
+            let stride = (w as usize) * 4;
+            for y in 0..h as usize {
+                let src_y = (h as usize) - 1 - y;
+                for x in 0..w as usize {
+                    let src_off = src_y * stride + x * 4;
+                    let dst_off = y * stride + x * 4;
+                    data[dst_off] = buf[src_off + 2]; // R
+                    data[dst_off + 1] = buf[src_off + 1]; // G
+                    data[dst_off + 2] = buf[src_off]; // B
+                    data[dst_off + 3] = 255; // A
+                }
+            }
+
+            Ok(Frame {
+                width: w as u32,
+                height: h as u32,
+                data,
+            })
+        }
+    }
+
+    impl Drop for CaptureDc {
+        fn drop(&mut self) {
+            unsafe {
+                DeleteDC(self.mem);
+                ReleaseDC(std::ptr::null_mut(), self.screen);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // SendInput 注入
+    // ------------------------------------------------------------------
+
+    const INPUT_MOUSE: u32 = 0;
+    const INPUT_KEYBOARD: u32 = 1;
+
+    const MOUSEEVENTF_MOVE: u32 = 0x0001;
+    const MOUSEEVENTF_ABSOLUTE: u32 = 0x8000;
+    const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+    const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+    const MOUSEEVENTF_RIGHTDOWN: u32 = 0x0008;
+    const MOUSEEVENTF_RIGHTUP: u32 = 0x0010;
+    const MOUSEEVENTF_MIDDLEDOWN: u32 = 0x0020;
+    const MOUSEEVENTF_MIDDLEUP: u32 = 0x0040;
+    const MOUSEEVENTF_WHEEL: u32 = 0x0800;
+
+    const KEYEVENTF_KEYUP: u32 = 0x0002;
+    const WHEEL_DELTA: i32 = 120;
+
+    #[repr(C)]
+    pub struct MouseInput {
+        dx: i32,
+        dy: i32,
+        mouse_data: u32,
+        flags: u32,
+        time: u32,
+        extra: usize,
+    }
+
+    #[repr(C)]
+    pub struct KeybdInput {
+        vk: u16,
+        scan: u16,
+        flags: u32,
+        time: u32,
+        extra: usize,
+    }
+
+    #[repr(C)]
+    pub union InputUnion {
+        mi: MouseInput,
+        ki: KeybdInput,
+    }
+
+    #[repr(C)]
+    pub struct Input {
+        type_: u32,
+        union_: InputUnion,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
+    }
+
+    /// 浏览器 legacy `keyCode` → Win32 虚拟键码；未收录返回 `None`。
+    pub fn vk_code(browser: u32) -> Option<u16> {
+        match browser {
+            65..=90 => Some(browser as u16), // A–Z
+            48..=57 => Some(browser as u16), // 0–9
+            13 => Some(0x0D),                // Enter
+            27 => Some(0x1B),                // Esc
+            8 => Some(0x08),                  // Backspace
+            9 => Some(0x09),                  // Tab
+            32 => Some(0x20),                 // Space
+            37 => Some(0x25),                 // Left
+            38 => Some(0x26),                 // Up
+            39 => Some(0x27),                 // Right
+            40 => Some(0x28),                 // Down
+            46 => Some(0x2E),                 // Delete
+            16 => Some(0x10),                 // Shift
+            17 => Some(0x11),                // Control
+            18 => Some(0x12),                 // Alt
+            _ => None,
+        }
+    }
+
+    fn send(inputs: &[Input]) -> Result<(), PulsarError> {
+        let inserted = unsafe {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<Input>() as i32,
+            )
+        };
+        if inserted == 0 {
+            Err(PulsarError::Platform("SendInput 注入失败".to_string()))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// 把画面绝对坐标映射成 SendInput 归一化绝对坐标（0..65535）。
+    fn absolute(x: u32, y: u32, w: i32, h: i32) -> (i32, i32) {
+        let w = w.max(1) as u32;
+        let h = h.max(1) as u32;
+        let nx = (x as u64 * 65535 / w as u64) as i32;
+        let ny = (y as u64 * 65535 / h as u64) as i32;
+        (nx, ny)
+    }
+
+    pub fn inject(event: &InputEvent) -> Result<(), PulsarError> {
+        let (screen_w, screen_h) = screen_size();
+        match event {
+            InputEvent::MouseMove { x, y } => {
+                let (nx, ny) = absolute(*x, *y, screen_w, screen_h);
+                send(&[Input {
+                    type_: INPUT_MOUSE,
+                    union_: InputUnion {
+                        mi: MouseInput {
+                            dx: nx,
+                            dy: ny,
+                            mouse_data: 0,
+                            flags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+                            time: 0,
+                            extra: 0,
+                        },
+                    },
+                }])
+            }
+            InputEvent::MouseDown { button, x, y } | InputEvent::MouseUp { button, x, y } => {
+                let down = matches!(event, InputEvent::MouseDown { .. });
+                let (down_flag, up_flag) = match button {
+                    MouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+                    MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+                    MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+                };
+                let flag = if down { down_flag } else { up_flag };
+                let (nx, ny) = absolute(*x, *y, screen_w, screen_h);
+                // 先定位再按键，保证落点与画面坐标一致。
+                send(&[
+                    Input {
+                        type_: INPUT_MOUSE,
+                        union_: InputUnion {
+                            mi: MouseInput {
+                                dx: nx,
+                                dy: ny,
+                                mouse_data: 0,
+                                flags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+                                time: 0,
+                                extra: 0,
+                            },
+                        },
+                    },
+                    Input {
+                        type_: INPUT_MOUSE,
+                        union_: InputUnion {
+                            mi: MouseInput {
+                                dx: 0,
+                                dy: 0,
+                                mouse_data: 0,
+                                flags: flag,
+                                time: 0,
+                                extra: 0,
+                            },
+                        },
+                    },
+                ])
+            }
+            InputEvent::MouseWheel { delta_y } => {
+                let data = (delta_y * WHEEL_DELTA) as u32;
+                send(&[Input {
+                    type_: INPUT_MOUSE,
+                    union_: InputUnion {
+                        mi: MouseInput {
+                            dx: 0,
+                            dy: 0,
+                            mouse_data: data,
+                            flags: MOUSEEVENTF_WHEEL,
+                            time: 0,
+                            extra: 0,
+                        },
+                    },
+                }])
+            }
+            InputEvent::KeyDown { key_code } | InputEvent::KeyUp { key_code } => {
+                let Some(vk) = vk_code(*key_code) else {
+                    return Err(PulsarError::Platform(format!(
+                        "未映射的按键 keyCode={key_code}"
+                    )));
+                };
+                let up = matches!(event, InputEvent::KeyUp { .. });
+                let flags = if up { KEYEVENTF_KEYUP } else { 0 };
+                send(&[Input {
+                    type_: INPUT_KEYBOARD,
+                    union_: InputUnion {
+                        ki: KeybdInput {
+                            vk,
+                            scan: 0,
+                            flags,
+                            time: 0,
+                            extra: 0,
+                        },
+                    },
+                }])
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 后端 trait 接入
+// ---------------------------------------------------------------------------
+
+/// Windows 截屏采集后端；GDI 设备上下文首帧惰性打开。
 #[derive(Default)]
-pub struct WindowsCapture;
+pub struct WindowsCapture {
+    #[cfg(target_os = "windows")]
+    state: Mutex<Option<imp::CaptureDc>>,
+}
 
 impl CaptureBackend for WindowsCapture {
+    #[cfg(target_os = "windows")]
     fn capture_frame(&mut self) -> Result<Frame, PulsarError> {
-        Err(PulsarError::Platform("Windows 采集后端待实现".to_string()))
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|e| PulsarError::Io(e.to_string()))?;
+        if guard.is_none() {
+            *guard = Some(imp::CaptureDc::open()?);
+        }
+        guard.as_ref().unwrap().grab()
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn capture_frame(&mut self) -> Result<Frame, PulsarError> {
+        Err(PulsarError::Platform(
+            "Windows 采集后端仅在 Windows 目标可用".to_string(),
+        ))
     }
 }
 
-#[derive(Default)]
-pub struct WindowsEncode;
-
-impl EncodeBackend for WindowsEncode {
-    fn encode(&mut self, _frame: &Frame) -> Result<EncodedChunk, PulsarError> {
-        Err(PulsarError::Platform("Windows 编码后端待实现".to_string()))
-    }
-
-    fn preferred_codec(&self) -> VideoCodec {
-        VideoCodec::H264
-    }
-}
-
+/// Windows 键鼠注入后端；SendInput 本身线程安全，无内部状态。
 #[derive(Default)]
 pub struct WindowsInput;
 
 impl InputBackend for WindowsInput {
+    #[cfg(target_os = "windows")]
+    fn inject(&mut self, event: InputEvent) -> Result<(), PulsarError> {
+        imp::inject(&event)
+    }
+
+    #[cfg(not(target_os = "windows"))]
     fn inject(&mut self, _event: InputEvent) -> Result<(), PulsarError> {
         Err(PulsarError::Platform(
-            "Windows 输入注入后端待实现".to_string(),
+            "Windows 注入后端仅在 Windows 目标可用".to_string(),
         ))
+    }
+}
+
+#[cfg(target_os = "windows")]
+unsafe impl Send for WindowsCapture {}
+#[cfg(target_os = "windows")]
+unsafe impl Send for WindowsInput {}
+#[cfg(target_os = "windows")]
+unsafe impl Sync for WindowsInput {}
+
+#[cfg(test)]
+#[cfg(target_os = "windows")]
+mod tests {
+    use super::imp::vk_code;
+
+    #[test]
+    fn letter_key_maps_to_vk() {
+        assert_eq!(vk_code(65), Some(0x41)); // A
+        assert_eq!(vk_code(90), Some(0x5A)); // Z
+    }
+
+    #[test]
+    fn common_keys_map() {
+        assert_eq!(vk_code(13), Some(0x0D)); // Enter
+        assert_eq!(vk_code(32), Some(0x20)); // Space
+        assert_eq!(vk_code(27), Some(0x1B)); // Esc
+    }
+
+    #[test]
+    fn unknown_key_unmapped() {
+        assert_eq!(vk_code(999), None);
     }
 }
