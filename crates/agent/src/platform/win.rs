@@ -13,8 +13,6 @@ use super::{CaptureBackend, Frame, InputBackend};
 use pulsar_shared::{InputEvent, PulsarError};
 
 #[cfg(target_os = "windows")]
-use pulsar_shared::MouseButton;
-#[cfg(target_os = "windows")]
 use std::sync::Mutex;
 
 // ---------------------------------------------------------------------------
@@ -249,6 +247,7 @@ mod imp {
     const WHEEL_DELTA: i32 = 120;
 
     #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct MouseInput {
         dx: i32,
         dy: i32,
@@ -259,6 +258,7 @@ mod imp {
     }
 
     #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct KeybdInput {
         vk: u16,
         scan: u16,
