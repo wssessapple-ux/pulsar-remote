@@ -4,12 +4,15 @@
 //! [`InputIngestor::feed`]；注入后端与平台无关，由 trait 隔离。
 
 use crate::platform::InputBackend;
+use crate::runtime::AgentCounters;
 use pulsar_shared::InputEvent;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// 接收并处理远端回传的键鼠事件。
 pub struct InputIngestor {
     backend: Mutex<Box<dyn InputBackend>>,
+    /// 可选共享计数；注入成功时同步累加，供 GUI 刷新面板。
+    counters: Option<Arc<AgentCounters>>,
     /// 已成功解析并校验通过的事件数。
     pub received: u64,
     /// 解析/校验/注入失败的事件数。
@@ -20,9 +23,15 @@ impl InputIngestor {
     pub fn new(backend: Box<dyn InputBackend>) -> Self {
         Self {
             backend: Mutex::new(backend),
+            counters: None,
             received: 0,
             rejected: 0,
         }
+    }
+
+    /// 挂上共享计数句柄；注入成功事件同步累加到计数器。
+    pub fn attach_counters(&mut self, counters: Arc<AgentCounters>) {
+        self.counters = Some(counters);
     }
 
     /// 处理一条 DataChannel 报文（文本 JSON）。
@@ -45,7 +54,12 @@ impl InputIngestor {
         };
 
         match result {
-            Ok(()) => self.received += 1,
+            Ok(()) => {
+                self.received += 1;
+                if let Some(counters) = &self.counters {
+                    counters.record_input();
+                }
+            }
             Err(e) => {
                 self.rejected += 1;
                 tracing::warn!(%e, "输入事件注入失败");

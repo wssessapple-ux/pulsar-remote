@@ -1,5 +1,7 @@
 //! Agent 会话运行时状态与埋点计数。
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 /// 会话状态机。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionState {
@@ -68,6 +70,43 @@ impl Runtime {
 
     pub fn record_input(&mut self) {
         self.events_injected += 1;
+    }
+}
+
+/// 喂帧/注入路径上跨线程累积的计数，供后台任务原子累加、GUI 线程快照读取。
+///
+/// 与 [`Runtime`] 的区别：这里要被采集→编码后台任务和输入通道任务共享，
+/// 因此用原子计数器包成 `Arc`；GUI 刷新时取快照写入面板。
+#[derive(Default, Debug)]
+pub struct AgentCounters {
+    captured: AtomicU64,
+    encoded: AtomicU64,
+    injected: AtomicU64,
+}
+
+impl AgentCounters {
+    /// 记录一帧采集成功。
+    pub fn record_capture(&self) {
+        self.captured.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 记录一帧编码成功。
+    pub fn record_encode(&self) {
+        self.encoded.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 记录一条输入成功注入。
+    pub fn record_input(&self) {
+        self.injected.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// 取 `(采集, 编码, 注入)` 计数快照。
+    pub fn snapshot(&self) -> (u64, u64, u64) {
+        (
+            self.captured.load(Ordering::Relaxed),
+            self.encoded.load(Ordering::Relaxed),
+            self.injected.load(Ordering::Relaxed),
+        )
     }
 }
 

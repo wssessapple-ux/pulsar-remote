@@ -86,6 +86,9 @@ impl GuiState {
         self.running = false;
         self.state = SessionState::Idle;
         self.last_error = None;
+        self.frames_captured = 0;
+        self.frames_encoded = 0;
+        self.events_injected = 0;
     }
 }
 

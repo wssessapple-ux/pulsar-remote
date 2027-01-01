@@ -31,7 +31,9 @@ use webrtc::peer_connection::{
 use webrtc::runtime::{default_runtime, Runtime};
 
 use crate::input_channel::InputIngestor;
+use crate::platform::scale::scale_rgba;
 use crate::platform::{CaptureBackend, EncodeBackend};
+use crate::runtime::AgentCounters;
 
 /// WebRTC 会话错误。
 #[derive(Debug, thiserror::Error)]
@@ -118,6 +120,7 @@ fn video_codec(session: &SessionConfig) -> (RTCRtpCodec, PayloadType) {
 struct FeedBackends {
     capture: Box<dyn CaptureBackend>,
     encoder: Box<dyn EncodeBackend>,
+    counters: Arc<AgentCounters>,
 }
 
 /// 单条 WebRTC 会话：持有 PeerConnection 与本地视频轨道，对外暴露协商与候选收发方法。
@@ -141,6 +144,7 @@ impl WebrtcSession {
         session: &SessionConfig,
         capture: Box<dyn CaptureBackend>,
         encoder: Box<dyn EncodeBackend>,
+        counters: Arc<AgentCounters>,
     ) -> Result<Self, WebrtcError> {
         let runtime =
             default_runtime().ok_or_else(|| WebrtcError::Init("无可用异步运行时".to_string()))?;
@@ -201,7 +205,11 @@ impl WebrtcSession {
             session,
             ssrc,
             payload_type,
-            FeedBackends { capture, encoder },
+            FeedBackends {
+                capture,
+                encoder,
+                counters,
+            },
         );
 
         Ok(Self {
@@ -262,11 +270,14 @@ impl WebrtcSession {
         let FeedBackends {
             mut capture,
             mut encoder,
+            counters,
         } = backends;
         let track = Arc::clone(video_track);
         let stop = Arc::clone(stop);
         let fps = session.fps.as_fps().max(1);
         let frame_duration = Duration::from_secs(1) / u32::from(fps);
+        let target_w = session.width;
+        let target_h = session.height;
 
         runtime.spawn(Box::pin(async move {
             let mut tick = tokio::time::interval(frame_duration);
@@ -283,6 +294,10 @@ impl WebrtcSession {
                         continue;
                     }
                 };
+                counters.record_capture();
+                // 采集按原生分辨率抓帧，先缩到会话协商分辨率再交给编码器，
+                // 避免软编在低配机上按整屏像素量编码。
+                let frame = scale_rgba(&frame, target_w, target_h);
                 let chunk = match encoder.encode(&frame) {
                     Ok(chunk) => chunk,
                     Err(e) => {
@@ -290,6 +305,7 @@ impl WebrtcSession {
                         continue;
                     }
                 };
+                counters.record_encode();
                 let sample = Sample {
                     data: Bytes::from(chunk.bytes),
                     timestamp: Instant::now(),

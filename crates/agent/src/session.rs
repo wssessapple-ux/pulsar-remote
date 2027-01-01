@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use crate::config::AgentConfig;
 use crate::input_channel::InputIngestor;
 use crate::platform::{default_capture, default_encode, default_input};
+use crate::runtime::AgentCounters;
 use crate::signaling::{BrokerConnection, SignalClientError};
 use crate::webrtc::WebrtcSession;
 
@@ -19,6 +20,7 @@ pub struct AgentSession {
     config: AgentConfig,
     agent_fingerprint: IdentityFingerprint,
     ingestor: Arc<Mutex<InputIngestor>>,
+    counters: Arc<AgentCounters>,
     webrtc: Option<WebrtcSession>,
     ice_rx: Option<mpsc::Receiver<String>>,
 }
@@ -26,14 +28,24 @@ pub struct AgentSession {
 impl AgentSession {
     pub fn new(config: AgentConfig, agent_fingerprint: IdentityFingerprint) -> Self {
         let backend = default_input(config.mock_source);
+        let counters: Arc<AgentCounters> = Arc::default();
         let ingestor = Arc::new(Mutex::new(InputIngestor::new(backend)));
+        if let Ok(mut handle) = ingestor.lock() {
+            handle.attach_counters(counters.clone());
+        }
         Self {
             config,
             agent_fingerprint,
             ingestor,
+            counters,
             webrtc: None,
             ice_rx: None,
         }
+    }
+
+    /// 取共享计数句柄，供运行期刷新任务快照到 GUI 状态。
+    pub fn counters(&self) -> Arc<AgentCounters> {
+        self.counters.clone()
     }
 
     /// 阻塞运行直到挂断、报错或连接关闭。
@@ -138,6 +150,7 @@ impl AgentSession {
             &self.config.session,
             capture,
             encoder,
+            self.counters.clone(),
         )
         .await
         .map_err(|e| SignalClientError::Io(e.to_string()))?;

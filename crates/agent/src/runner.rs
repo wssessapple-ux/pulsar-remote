@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use pulsar_broker::SignalingHub;
 use pulsar_shared::{IdentityFingerprint, PairingCode, Role};
@@ -94,7 +95,25 @@ pub async fn run_session(shared: SharedState, cfg: RunnerConfig) {
     let fingerprint = IdentityFingerprint::new("agent-local".to_string());
     let mut session = AgentSession::new(config, fingerprint);
 
+    // 会话运行期间，定时把后台任务累积的计数快照写回共享状态，供 GUI 面板刷新。
+    let counters = session.counters();
+    let shared_refresh = shared.clone();
+    let refresher = tokio::spawn(async move {
+        let tick = tokio::time::interval(Duration::from_millis(250));
+        tokio::pin!(tick);
+        loop {
+            tick.tick().await;
+            let (captured, encoded, injected) = counters.snapshot();
+            if let Ok(mut state) = shared_refresh.lock() {
+                state.frames_captured = captured;
+                state.frames_encoded = encoded;
+                state.events_injected = injected;
+            }
+        }
+    });
+
     let result = session.run(&mut conn).await;
+    refresher.abort();
     let _ = conn.close().await;
 
     match result {

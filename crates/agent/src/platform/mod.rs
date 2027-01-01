@@ -94,6 +94,7 @@ impl InputBackend for UnsupportedPlatform {
 pub mod linux;
 pub mod macos;
 pub mod openh264;
+pub mod scale;
 pub mod win;
 
 // Linux 采集器持有 Xlib 裸指针句柄（在 Mutex 保护下串行访问），不自动实现 Send；
