@@ -26,6 +26,8 @@ mod imp {
     use std::ffi::c_void;
     use std::os::raw::{c_int, c_uint};
 
+    use pulsar_shared::{InputEvent, MouseButton, PulsarError};
+
     use super::Frame;
 
     type HDC = *mut c_void;
