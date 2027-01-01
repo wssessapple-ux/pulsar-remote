@@ -10,8 +10,10 @@
 //! 已知边界：UAC 提权桌面、锁屏界面 GDI 抓不到；多显示器与高分屏坐标映射后续补。
 
 use super::{CaptureBackend, Frame, InputBackend};
-use pulsar_shared::{InputEvent, MouseButton, PulsarError};
+use pulsar_shared::{InputEvent, PulsarError};
 
+#[cfg(target_os = "windows")]
+use pulsar_shared::MouseButton;
 #[cfg(target_os = "windows")]
 use std::sync::Mutex;
 
@@ -96,12 +98,7 @@ mod imp {
 
     /// 主屏幕尺寸（宽, 高）。
     pub fn screen_size() -> (i32, i32) {
-        unsafe {
-            (
-                GetSystemMetrics(SM_CXSCREEN),
-                GetSystemMetrics(SM_CYSCREEN),
-            )
-        }
+        unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
     }
 
     /// 复用的 GDI 设备上下文；随采集器持有，Drop 时释放。
@@ -292,17 +289,17 @@ mod imp {
             48..=57 => Some(browser as u16), // 0–9
             13 => Some(0x0D),                // Enter
             27 => Some(0x1B),                // Esc
-            8 => Some(0x08),                  // Backspace
-            9 => Some(0x09),                  // Tab
-            32 => Some(0x20),                 // Space
-            37 => Some(0x25),                 // Left
-            38 => Some(0x26),                 // Up
-            39 => Some(0x27),                 // Right
-            40 => Some(0x28),                 // Down
-            46 => Some(0x2E),                 // Delete
-            16 => Some(0x10),                 // Shift
+            8 => Some(0x08),                 // Backspace
+            9 => Some(0x09),                 // Tab
+            32 => Some(0x20),                // Space
+            37 => Some(0x25),                // Left
+            38 => Some(0x26),                // Up
+            39 => Some(0x27),                // Right
+            40 => Some(0x28),                // Down
+            46 => Some(0x2E),                // Delete
+            16 => Some(0x10),                // Shift
             17 => Some(0x11),                // Control
-            18 => Some(0x12),                 // Alt
+            18 => Some(0x12),                // Alt
             _ => None,
         }
     }

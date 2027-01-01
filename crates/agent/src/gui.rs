@@ -19,7 +19,7 @@ pub fn run() -> eframe::Result {
     eframe::run_native(
         "Pulsar Agent",
         eframe::NativeOptions::default(),
-        Box::new(|_cc| Ok(Box::new(PulsarApp::new(shared.clone())))),
+        Box::new(move |_cc| Ok(Box::new(PulsarApp::new(shared.clone())))),
     )
 }
 

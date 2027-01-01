@@ -107,7 +107,7 @@ pub fn default_capture(mock_source: bool) -> Box<dyn CaptureBackend> {
         Box::new(MockCapture::default())
     } else {
         match std::env::consts::OS {
-            "windows" => Box::new(win::WindowsCapture),
+            "windows" => Box::new(win::WindowsCapture::default()),
             "linux" => Box::new(linux::LinuxCapture::default()),
             "macos" => Box::new(macos::MacosCapture),
             _ => Box::new(UnsupportedPlatform),

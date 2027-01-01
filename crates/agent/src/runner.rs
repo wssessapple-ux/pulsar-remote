@@ -28,10 +28,7 @@ fn broker_addr(url: &str) -> Result<SocketAddr, String> {
         .unwrap_or(rest);
     let rest = rest.split('/').next().unwrap_or(rest);
     let (host, port) = match rest.rsplit_once(':') {
-        Some((h, p)) => (
-            h.to_string(),
-            p.parse::<u16>().map_err(|e| e.to_string())?,
-        ),
+        Some((h, p)) => (h.to_string(), p.parse::<u16>().map_err(|e| e.to_string())?),
         None => (rest.to_string(), 8080u16),
     };
     SocketAddr::from_str(&format!("{host}:{port}")).map_err(|e| e.to_string())
@@ -77,20 +74,21 @@ pub async fn run_session(shared: SharedState, cfg: RunnerConfig) {
         }
     }
 
-    let mut config = AgentConfig::default();
-    config.mock_source = cfg.mock_source;
+    let config = AgentConfig {
+        mock_source: cfg.mock_source,
+        ..Default::default()
+    };
 
-    let mut conn =
-        match BrokerConnection::connect(&cfg.broker_url, Role::Agent, &cfg.code).await {
-            Ok(conn) => conn,
-            Err(e) => {
-                let mut s = shared.lock().unwrap();
-                s.last_error = Some(e.to_string());
-                s.push_log(format!("连接 Broker 失败：{e}"));
-                s.reset_to_idle();
-                return;
-            }
-        };
+    let mut conn = match BrokerConnection::connect(&cfg.broker_url, Role::Agent, &cfg.code).await {
+        Ok(conn) => conn,
+        Err(e) => {
+            let mut s = shared.lock().unwrap();
+            s.last_error = Some(e.to_string());
+            s.push_log(format!("连接 Broker 失败：{e}"));
+            s.reset_to_idle();
+            return;
+        }
+    };
 
     // TODO: 临时本机指纹；TOFU 长期身份密钥与指纹生成在安全切片落地。
     let fingerprint = IdentityFingerprint::new("agent-local".to_string());
