@@ -1,8 +1,10 @@
 //! Pulsar 被控端 Agent 入口。
 //!
-//! 职责：连接 Broker 信令、配对确认、后续接入采集/编码/输入注入与 WebRTC 会话。
-//! 平台后端通过 trait 隔离，Windows / Linux / macOS 各自实现。
+//! 默认启动本机 GUI（egui/eframe）；传 `--headless` 走原命令行模式，
+//! 供无界面环境、托盘化或脚本化调用。平台后端通过 trait 隔离，
+//! Windows / Linux / macOS 各自实现。
 
+use pulsar_agent::gui;
 use pulsar_agent::{AgentConfig, AgentSession, BrokerConnection, Runtime};
 use pulsar_shared::{IdentityFingerprint, PairingCode, Role};
 use tracing::Level;
@@ -22,10 +24,26 @@ fn init_logging() {
         .init();
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
     init_logging();
 
+    let headless = std::env::args().any(|arg| arg == "--headless");
+    if headless {
+        let rt = tokio::runtime::Runtime::new().expect("tokio 运行时初始化失败");
+        rt.block_on(run_headless());
+        return;
+    }
+
+    // 默认起 GUI；图形后端不可用时回退无头模式，保证仍可命令行使用。
+    if let Err(e) = gui::run() {
+        tracing::error!(%e, "GUI 启动失败，回退无头模式");
+        let rt = tokio::runtime::Runtime::new().expect("tokio 运行时初始化失败");
+        rt.block_on(run_headless());
+    }
+}
+
+/// 无头命令行会话：沿用环境变量配置，行为与 V0 回环测试一致。
+async fn run_headless() {
     let broker_url =
         std::env::var("PULSAR_BROKER_URL").unwrap_or_else(|_| "ws://127.0.0.1:8080".to_string());
     // 留空（未设置或空串）都回退到自动生成，避免空配对码被 Broker 握手拒绝。

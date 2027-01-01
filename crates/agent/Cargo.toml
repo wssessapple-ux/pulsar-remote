@@ -33,10 +33,11 @@ rand = "0.8"
 # OpenH264 软编：自带 Cisco OpenH264 C++ 源码编译（source 特性默认开启），
 # 跨平台 H.264；BSD-2-Clause。仅 Linux 后端实例化，Win/macOS 编码仍走占位。
 openh264 = "0.9.10"
+# 本地 GUI：egui/eframe 即时模式桌面框架，MIT/Apache-2.0。
+# GUI 内可一键把 Broker 进程内拉起，因此 broker 为普通依赖（集成测试同样可用）。
+eframe = "0.28"
+pulsar-broker = { path = "../broker" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Linux 采集/注入后端走 libc dlopen / uinput 系统调用，不直链 libX11。
 libc = "0.2"
-
-[dev-dependencies]
-pulsar-broker = { path = "../broker" }
