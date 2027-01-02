@@ -323,7 +323,7 @@ mod imp {
 
     /// 把画面绝对坐标映射成 SendInput 归一化绝对坐标（0..65535）。
     fn absolute(x: u32, y: u32, w: i32, h: i32) -> (i32, i32) {
-        let w = w.max(1) as u3;
+        let w = w.max(1) as u32;
         let h = h.max(1) as u32;
         let nx = (x as u64 * 65535 / w as u64) as i32;
         let ny = (y as u64 * 65535 / h as u64) as i32;
@@ -354,7 +354,7 @@ mod imp {
                 let (down_flag, up_flag) = match button {
                     MouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
                     MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
-                    MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MIDDLEUP),
+                    MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
                 };
                 let flag = if down { down_flag } else { up_flag };
                 let (nx, ny) = absolute(*x, *y, screen_w, screen_h);
@@ -442,7 +442,7 @@ mod mf {
     use windows::Win32::Media::MediaFoundation::{
         CODECAPI_AVEncCommonRealTime, CODECAPI_AVEncNumWorkerThreads,
         CODECAPI_AVEncVideoMaxKeyframeDistance, IMFActivate, IMFMediaBuffer, IMFSample,
-       IMFTransform, MFCreateAlignedMemoryBuffer, MFCreateMediaType, MFCreateSample,
+        IMFTransform, MFCreateAlignedMemoryBuffer, MFCreateMediaType, MFCreateSample,
         MFMediaType_Video, MFShutdown, MFStartup, MFTEnumEx, MFVideoFormat_H264,
         MFVideoFormat_NV12, MFSTARTUP_FULL, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG,
         MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT,
@@ -487,7 +487,7 @@ mod mf {
                 CoInitializeEx(None, COINIT_MULTITHREADED).map_err(map_err)?;
 
                 let w = session.width & !1;
-                let h = session.height & !;
+                let h = session.height & !1;
                 if w == 0 || h == 0 {
                     return Err(PulsarError::Platform("MF 编码器输入尺寸为 0".to_string()));
                 }
@@ -615,7 +615,7 @@ mod mf {
                     &mut count,
                 )
                 .map_err(map_err)?;
-                if activates.is_null() || count ==  {
+                if activates.is_null() || count == 0 {
                     continue;
                 }
 
@@ -734,7 +734,7 @@ mod mf {
         for y in 0..h {
             for x in 0..w {
                 let off = y * src_stride + x * 4;
-                let r = frame.data[off] as f3;
+                let r = frame.data[off] as f32;
                 let g = frame.data[off + 1] as f32;
                 let b = frame.data[off + 2] as f32;
                 let luma = 16.0 + (65.481 * r + 128.553 * g + 24.966 * b) / 255.0;
