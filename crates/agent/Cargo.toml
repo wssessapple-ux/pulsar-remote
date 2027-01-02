@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license-file = "../../LICENSE"
 rust-version.workspace = true
+# 不是要发布到 crates.io 的库，按私有 crate 处理（也放行内部 path 依赖）
 publish = false
 description = "被控端：轻量 Rust 桌面 Agent，负责采集、编码、输入注入与本地授权"
 
@@ -29,12 +30,23 @@ rtc = "0.21.5"
 async-trait = "0.1"
 bytes = "1"
 rand = "0.8"
+# OpenH264 软编：自带 Cisco OpenH264 C++ 源码编译（source 特性默认开启），
+# 跨平台 H.264；BSD-2-Clause，作为硬编不可用时的永久兜底。
 openh264 = "0.9.10"
+# 本地 GUI：egui/eframe 即时模式桌面框架，MIT/Apache-2.0。
+# 关闭 eframe 默认的 accesskit（无障碍）特性：其 accesskit_unix 经 winit 拉进
+# 3.x 版 zbus/zvariant（含未修复的本地 D-Bus DoS 公告），且我方 UI 不暴露无障碍
+# 对象；去掉该特性即可在依赖树内摘掉 zbus 链，无需忽略漏洞公告。glow 为桌面
+# OpenGL 渲染后端，需保留；wayland/x11 为窗口后端（非 Linux 上 cfg 跳过）。
 eframe = { version = "0.28", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+# GUI 内可一键把 Broker 进程内拉起，因此 broker 为普通依赖（集成测试同样可用）。
 pulsar-broker = { path = "../broker" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Linux 采集/注入后端走 libc dlopen / uinput 系统调用，不直链 libX11。
 libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# Windows Media Foundation H.264 硬编：只消费既有 COM 接口，不启用 implement 特性。
+# MIT/Apache-2.0；MF/COM 两个特性即可覆盖编码器 MFT 枚举、配置与帧提交。
 windows = { version = "0.52", default-features = false, features = ["Win32_Media_MediaFoundation", "Win32_System_Com"] }
