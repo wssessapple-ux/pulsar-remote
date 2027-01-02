@@ -5,7 +5,7 @@
 //!   多屏、硬件加速）留待后续里程碑。
 //! - **注入**：`SendInput` 合成鼠标移动/按键/滚轮与键盘按键；浏览器 `keyCode` 映射
 //!   到 Win32 虚拟键码（VK）。
-//! - **编码**：复用跨平台 OpenH264 软编（见 `platform::openh264`），本模块不另建编码器。
+//! - **编码**：Media Foundation H.264 硬编（见 `mf` 模块）；OpenH264 软编为兜底。
 //!
 //! 已知边界：UAC 提权桌面、锁屏界面 GDI 抓不到；多显示器与高分屏坐标映射后续补。
 
@@ -430,6 +430,360 @@ mod imp {
 }
 
 // ---------------------------------------------------------------------------
+// Media Foundation H.264 硬编（仅 Windows 目标编译）
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "windows")]
+mod mf {
+    use std::mem::ManuallyDrop;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use pulsar_shared::{PulsarError, SessionConfig, VideoCodec};
+    use windows::Win32::Media::MediaFoundation::{
+        CODECAPI_AVEncCommonRealTime, CODECAPI_AVEncNumWorkerThreads,
+        CODECAPI_AVEncVideoMaxKeyframeDistance, IMFActivate, IMFMediaBuffer, IMFSample,
+        IMFTransform, MFCreateAlignedMemoryBuffer, MFCreateMediaType, MFCreateSample,
+        MFMediaType_Video, MFShutdown, MFStartup, MFTEnumEx, MFVideoFormat_H264,
+        MFVideoFormat_NV12, MFSTARTUP_FULL, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE,
+        MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+        MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER, MFT_REGISTER_TYPE_INFO,
+        MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+        MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_VERSION,
+    };
+    use windows::Win32::System::Com::{
+        CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
+    };
+
+    use super::super::EncodedChunk;
+    use super::Frame;
+
+    /// 打包 MF 宽高比（高在高位、宽在低位）。
+    fn packed_size(w: u32, h: u32) -> u64 {
+        ((h as u64) << 32) | (w as u64)
+    }
+
+    /// 打包 MF 帧率比（分母在高位、分子在低位）。
+    fn packed_rate(num: u32, den: u32) -> u64 {
+        ((den as u64) << 32) | (num as u64)
+    }
+
+    /// MF H.264 编码器；持有 MFT 变换对象与跨帧复用的输入样例、缓冲、NV12 缓冲。
+    ///
+    /// COM 对象本身不实现 Send，由外层包装统一收口；编码器在 Mutex 串行下被调用。
+    pub struct MfEncoder {
+        transform: IMFTransform,
+        input_sample: IMFSample,
+        input_buffer: IMFMediaBuffer,
+        nv12: Vec<u8>,
+        frame_duration_100ns: i64,
+    }
+
+    impl MfEncoder {
+        /// 初始化 MF/COM，枚举 H.264 编码器 MFT（先硬件后本机软件），配置 NV12 输入 / H.264 输出。
+        pub fn new(session: &SessionConfig) -> Result<Self, PulsarError> {
+            unsafe {
+                MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(map_err)?;
+                CoInitializeEx(None, COINIT_MULTITHREADED).map_err(map_err)?;
+
+                let w = session.width & !1;
+                let h = session.height & !1;
+                if w == 0 || h == 0 {
+                    return Err(PulsarError::Platform("MF 编码器输入尺寸为 0".to_string()));
+                }
+                let fps = session.fps.as_fps().max(1) as u32;
+
+                let input_info = MFT_REGISTER_TYPE_INFO {
+                    guidMajorType: MFMediaType_Video,
+                    guidSubtype: MFVideoFormat_NV12,
+                };
+                let output_info = MFT_REGISTER_TYPE_INFO {
+                    guidMajorType: MFMediaType_Video,
+                    guidSubtype: MFVideoFormat_H264,
+                };
+
+                let transform = enumerate(&input_info, &output_info)?;
+                configure(&transform, session, w, h, fps)?;
+
+                let nv12_len = (w as usize) * (h as usize) * 3 / 2;
+                let input_sample = MFCreateSample().map_err(map_err)?;
+                let input_buffer =
+                    MFCreateAlignedMemoryBuffer(nv12_len as u32, 16).map_err(map_err)?;
+                input_sample.AddBuffer(&input_buffer).map_err(map_err)?;
+
+                Ok(Self {
+                    transform,
+                    input_sample,
+                    input_buffer,
+                    nv12: Vec::with_capacity(nv12_len),
+                    frame_duration_100ns: (10_000_000 / fps.max(1)) as i64,
+                })
+            }
+        }
+
+        /// 提交一帧 RGBA，取回 H.264 码流；编码器缓冲中暂无输出时返回错误，上层跳过本帧。
+        pub fn encode(&mut self, frame: &Frame) -> Result<EncodedChunk, PulsarError> {
+            let w = frame.width as usize;
+            let h = frame.height as usize;
+            if w == 0 || h == 0 {
+                return Err(PulsarError::Platform("MF 编码帧尺寸为 0".to_string()));
+            }
+            let nv12_len = w * h * 3 / 2;
+            self.nv12.resize(nv12_len, 0);
+            rgba_to_nv12(frame, w, h, &mut self.nv12)?;
+
+            unsafe {
+                let mut ptr: *mut u8 = std::ptr::null_mut();
+                self.input_buffer
+                    .Lock(&mut ptr, None, None)
+                    .map_err(map_err)?;
+                std::ptr::copy_nonoverlapping(self.nv12.as_ptr(), ptr, nv12_len);
+                self.input_buffer
+                    .SetCurrentLength(nv12_len as u32)
+                    .map_err(map_err)?;
+                self.input_buffer.Unlock().map_err(map_err)?;
+
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|e| PulsarError::Io(e.to_string()))?;
+                self.input_sample
+                    .SetSampleTime(now.as_micros() as i64)
+                    .map_err(map_err)?;
+                self.input_sample
+                    .SetSampleDuration(self.frame_duration_100ns)
+                    .map_err(map_err)?;
+                self.transform
+                    .ProcessInput(0, &self.input_sample, 0)
+                    .map_err(map_err)?;
+
+                let mut out_bytes = Vec::new();
+                loop {
+                    let mut out = MFT_OUTPUT_DATA_BUFFER {
+                        dwStreamID: 0,
+                        pSample: ManuallyDrop::new(None),
+                        dwStatus: 0,
+                        pEvents: ManuallyDrop::new(None),
+                    };
+                    match self
+                        .transform
+                        .ProcessOutput(0, &mut [out], std::ptr::null_mut())
+                    {
+                        Ok(()) => {
+                            let Some(out_sample) = out.pSample.take() else {
+                                break;
+                            };
+                            read_sample(&out_sample, &mut out_bytes)?;
+                        }
+                        Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => break,
+                        Err(e) => return Err(map_err(e)),
+                    }
+                }
+
+                if out_bytes.is_empty() {
+                    return Err(PulsarError::Platform("MF 编码器暂无输出帧".to_string()));
+                }
+
+                Ok(EncodedChunk {
+                    codec: VideoCodec::H264,
+                    bytes: out_bytes,
+                    timestamp_ms: now.as_millis() as u64,
+                })
+            }
+        }
+    }
+
+    /// 两轮枚举：先硬件编码器，再本机软件编码器；首个能激活的 MFT 即采用。
+    fn enumerate(
+        input: &MFT_REGISTER_TYPE_INFO,
+        output: &MFT_REGISTER_TYPE_INFO,
+    ) -> Result<IMFTransform, PulsarError> {
+        // MFT_ENUM_FLAG 未实现 BitOr，按内部 i32 直接组合。
+        let passes = [
+            MFT_ENUM_FLAG(MFT_ENUM_FLAG_SYNCMFT.0 | MFT_ENUM_FLAG_HARDWARE.0),
+            MFT_ENUM_FLAG(MFT_ENUM_FLAG_SYNCMFT.0 | MFT_ENUM_FLAG_LOCALMFT.0),
+        ];
+        for flags in passes {
+            unsafe {
+                let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
+                let mut count: u32 = 0;
+                MFTEnumEx(
+                    MFT_CATEGORY_VIDEO_ENCODER,
+                    flags,
+                    Some(input as *const MFT_REGISTER_TYPE_INFO),
+                    Some(output as *const MFT_REGISTER_TYPE_INFO),
+                    &mut activates,
+                    &mut count,
+                )
+                .map_err(map_err)?;
+                if activates.is_null() || count == 0 {
+                    continue;
+                }
+
+                let mut picked: Option<IMFTransform> = None;
+                for i in 0..count {
+                    let slot = &mut *activates.add(i);
+                    if let Some(activate) = slot.take() {
+                        if let Ok(transform) = activate.ActivateObject::<IMFTransform>() {
+                            picked = Some(transform);
+                            break;
+                        }
+                    }
+                }
+                CoTaskMemFree(activates as *mut std::ffi::c_void);
+                if let Some(transform) = picked {
+                    return Ok(transform);
+                }
+            }
+        }
+        Err(PulsarError::Platform(
+            "未枚举到可用的 MF H.264 编码器 MFT".to_string(),
+        ))
+    }
+
+    /// 配置编码器：实时模式、单线程、关键帧间隔；输入/输出媒体类型与码率。
+    fn configure(
+        transform: &IMFTransform,
+        session: &SessionConfig,
+        w: u32,
+        h: u32,
+        fps: u32,
+    ) -> Result<(), PulsarError> {
+        unsafe {
+            let attrs = transform.GetAttributes().map_err(map_err)?;
+            attrs.SetUINT32(&CODECAPI_AVEncCommonRealTime, 1).ok();
+            attrs.SetUINT32(&CODECAPI_AVEncNumWorkerThreads, 1).ok();
+            attrs
+                .SetUINT32(&CODECAPI_AVEncVideoMaxKeyframeDistance, fps)
+                .ok();
+
+            let input_media = MFCreateMediaType().map_err(map_err)?;
+            input_media
+                .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+                .map_err(map_err)?;
+            input_media
+                .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)
+                .map_err(map_err)?;
+            input_media
+                .SetUINT64(&MF_MT_FRAME_SIZE, packed_size(w, h))
+                .map_err(map_err)?;
+            input_media
+                .SetUINT64(&MF_MT_FRAME_RATE, packed_rate(fps, 1))
+                .map_err(map_err)?;
+            transform
+                .SetInputType(0, &input_media, 0)
+                .map_err(map_err)?;
+
+            let output_media = MFCreateMediaType().map_err(map_err)?;
+            output_media
+                .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+                .map_err(map_err)?;
+            output_media
+                .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)
+                .map_err(map_err)?;
+            output_media
+                .SetUINT64(&MF_MT_FRAME_SIZE, packed_size(w, h))
+                .map_err(map_err)?;
+            output_media
+                .SetUINT64(&MF_MT_FRAME_RATE, packed_rate(fps, 1))
+                .map_err(map_err)?;
+            output_media
+                .SetUINT32(
+                    &MF_MT_AVG_BITRATE,
+                    session.max_bitrate_kbps.saturating_mul(1000),
+                )
+                .map_err(map_err)?;
+            transform
+                .SetOutputType(0, &output_media, 0)
+                .map_err(map_err)?;
+
+            transform
+                .ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
+                .map_err(map_err)?;
+            transform
+                .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
+                .map_err(map_err)?;
+        }
+        Ok(())
+    }
+
+    /// 读取输出样例内唯一缓冲的码流字节。
+    fn read_sample(sample: &IMFSample, out: &mut Vec<u8>) -> Result<(), PulsarError> {
+        unsafe {
+            let buf = sample.GetBufferByIndex(0).map_err(map_err)?;
+            let mut ptr: *mut u8 = std::ptr::null_mut();
+            let mut len: u32 = 0;
+            buf.Lock(&mut ptr, None, Some(&mut len)).map_err(map_err)?;
+            out.extend_from_slice(std::slice::from_raw_parts(ptr, len as usize));
+            buf.Unlock().map_err(map_err)?;
+        }
+        Ok(())
+    }
+
+    /// RGBA（自上而下、stride 4）转 NV12；Y 取 BT.601 有限范围，UV 按 2×2 块共享。
+    fn rgba_to_nv12(frame: &Frame, w: usize, h: usize, dst: &mut [u8]) -> Result<(), PulsarError> {
+        let src_stride = frame.width as usize * 4;
+        if frame.data.len() < h * src_stride {
+            return Err(PulsarError::Platform(format!(
+                "帧数据长度不足：{} < {}",
+                frame.data.len(),
+                h * src_stride
+            )));
+        }
+
+        let y_plane = &mut dst[..w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let off = y * src_stride + x * 4;
+                let r = frame.data[off] as f32;
+                let g = frame.data[off + 1] as f32;
+                let b = frame.data[off + 2] as f32;
+                let y = 16.0 + (65.481 * r + 128.553 * g + 24.966 * b) / 255.0;
+                y_plane[y * w + x] = y.clamp(16.0, 235.0).round() as u8;
+            }
+        }
+
+        let uv_plane = &mut dst[w * h..];
+        let half_w = w / 2;
+        for y in (0..h).step_by(2) {
+            for x in (0..w).step_by(2) {
+                let mut sr = 0.0;
+                let mut sg = 0.0;
+                let mut sb = 0.0;
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        let off = (y + dy) * src_stride + (x + dx) * 4;
+                        sr += frame.data[off] as f32;
+                        sg += frame.data[off + 1] as f32;
+                        sb += frame.data[off + 2] as f32;
+                    }
+                }
+                sr /= 4.0;
+                sg /= 4.0;
+                sb /= 4.0;
+                let cb = 128.0 + (-37.797 * sr - 74.203 * sg + 112.0 * sb) / 255.0;
+                let cr = 128.0 + (112.0 * sr - 93.786 * sg - 18.214 * sb) / 255.0;
+                let uv_idx = (y / 2) * half_w + x / 2;
+                uv_plane[uv_idx * 2] = cb.clamp(16.0, 240.0).round() as u8;
+                uv_plane[uv_idx * 2 + 1] = cr.clamp(16.0, 240.0).round() as u8;
+            }
+        }
+        Ok(())
+    }
+
+    fn map_err(e: windows::core::Error) -> PulsarError {
+        PulsarError::Platform(format!("Media Foundation: {e}"))
+    }
+
+    impl Drop for MfEncoder {
+        fn drop(&mut self) {
+            unsafe {
+                CoUninitialize();
+                let _ = MFShutdown();
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 后端 trait 接入
 // ---------------------------------------------------------------------------
 
@@ -463,24 +817,43 @@ impl CaptureBackend for WindowsCapture {
 
 /// Windows Media Foundation H.264 硬件编码器。
 ///
-/// H1 切片仅预留类型与 trait 接缝；MFT 初始化、帧提交与码流取回的 FFI 在 H2 落地。
-/// 构造当前返回未接入，`Auto` 策略会回落 OpenH264 软编。
-#[derive(Default)]
+/// 优先枚举硬件 MFT，枚举不到再回落本机软件 H.264 MFT；均不可用时由上层策略回落 OpenH264。
+#[cfg(target_os = "windows")]
+pub struct MfH264Encoder {
+    inner: mf::MfEncoder,
+}
+
+#[cfg(not(target_os = "windows"))]
 pub struct MfH264Encoder;
 
 impl MfH264Encoder {
-    pub fn new(_session: &SessionConfig) -> Result<Self, PulsarError> {
-        // TODO(H2): 初始化 COM、枚举 MF H.264 编码器 MFT，按分辨率/帧率/码率/GOP 配置低延迟编码。
-        Err(PulsarError::Platform(
-            "Media Foundation H.264 编码器尚未接入（H2 切片）".to_string(),
-        ))
+    pub fn new(session: &SessionConfig) -> Result<Self, PulsarError> {
+        #[cfg(target_os = "windows")]
+        {
+            Ok(Self {
+                inner: mf::MfEncoder::new(session)?,
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = session;
+            Err(PulsarError::Platform(
+                "Windows MF 编码器仅在 Windows 目标可用".to_string(),
+            ))
+        }
     }
 }
 
 impl EncodeBackend for MfH264Encoder {
+    #[cfg(target_os = "windows")]
+    fn encode(&mut self, frame: &Frame) -> Result<EncodedChunk, PulsarError> {
+        self.inner.encode(frame)
+    }
+
+    #[cfg(not(target_os = "windows"))]
     fn encode(&mut self, _frame: &Frame) -> Result<EncodedChunk, PulsarError> {
         Err(PulsarError::Platform(
-            "Media Foundation 编码器未接入".to_string(),
+            "Media Foundation 编码器仅在 Windows 目标可用".to_string(),
         ))
     }
 
@@ -492,6 +865,9 @@ impl EncodeBackend for MfH264Encoder {
         "Media Foundation 硬编"
     }
 }
+
+#[cfg(target_os = "windows")]
+unsafe impl Send for MfH264Encoder {}
 
 /// Windows 键鼠注入后端；SendInput 本身线程安全，无内部状态。
 #[derive(Default)]
