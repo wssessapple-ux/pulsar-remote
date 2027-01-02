@@ -19,8 +19,55 @@ pub fn run() -> eframe::Result {
     eframe::run_native(
         "Pulsar Agent",
         eframe::NativeOptions::default(),
-        Box::new(move |_cc| Ok(Box::new(PulsarApp::new(shared.clone())))),
+        Box::new(move |cc| {
+            cc.egui_ctx.set_fonts(cjk_font_definitions());
+            Ok(Box::new(PulsarApp::new(shared.clone())))
+        }),
     )
+}
+
+/// 加载系统中文字体并挂到默认字体族回退列表末尾；找不到则沿用内置拉丁字体。
+///
+/// 内置 `default_fonts` 只带拉丁与 emoji 字体，不包含 CJK 字形，中文会渲染成方框；
+/// 这里按平台尝试常见中文字体文件，读取成功才挂接，失败静默回退，不影响启动。
+fn cjk_font_definitions() -> egui::FontDefinitions {
+    let mut defs = egui::FontDefinitions::default();
+
+    let candidates: &[&str] = match std::env::consts::OS {
+        "windows" => &[
+            "C:\\Windows\\Fonts\\msyh.ttc",
+            "C:\\Windows\\Fonts\\simhei.ttf",
+            "C:\\Windows\\Fonts\\simsun.ttc",
+            "C:\\Windows\\Fonts\\Deng.ttf",
+        ],
+        "macos" => &[
+            "/System/Library/Fonts/PingFang.ttc",
+            "/Library/Fonts/Arial Unicode.ttf",
+        ],
+        _ => &[
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        ],
+    };
+
+    for path in candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            if !bytes.is_empty() {
+                defs.font_data
+                    .insert("pulsar-cjk".to_owned(), egui::FontData::from_owned(bytes));
+                for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                    if let Some(fallback) = defs.families.get_mut(&family) {
+                        fallback.push("pulsar-cjk".to_owned());
+                    }
+                }
+                return defs;
+            }
+        }
+    }
+
+    defs
 }
 
 struct PulsarApp {
