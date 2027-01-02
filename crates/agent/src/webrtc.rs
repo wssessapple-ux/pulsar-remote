@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use pulsar_shared::{SessionConfig, VideoCodec, INPUT_DATACHANNEL_LABEL};
+use pulsar_shared::{PulsarError, SessionConfig, VideoCodec, INPUT_DATACHANNEL_LABEL};
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
 use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MIME_TYPE_VP8};
@@ -254,13 +254,15 @@ impl WebrtcSession {
     ///
     /// 拆成三个阶段经有界 mpsc 串联：
     /// 1. 采集任务按帧率抓帧、下采样，送编码通道；
-    /// 2. 编码任务取帧编码，送写轨道通道；
+    /// 2. 编码任务取帧，把 CPU 密集的软编调用丢到 tokio 阻塞线程池（`spawn_blocking`），
+    ///    编完送写轨道通道；
     /// 3. 写轨道任务取编码块写本地视频轨道。
     ///
-    /// 通道容量取 1，满了就 `try_send` 丢弃当前帧、不阻塞上游——实时桌面只保留
-    /// 最新帧，避免编码或网络抖动造成延迟堆积。采集/编码失败只记 warn 跳过本帧，
-    /// 不让平台占位错误打断会话。真实编码器接入后，这里产出合法 H.264/VP8 码流，
-    /// 浏览器 `ontrack` 收到轨道后由 `<video>` 原生解码渲染。
+    /// 编码是同步 CPU 密集调用，放在普通 tokio worker 上会占住调度线程；挪到阻塞线程池
+    /// 后不反压采集与网络任务。通道容量取 1，满了就 `try_send` 丢弃当前帧、不阻塞上游——
+    /// 实时桌面只保留最新帧，避免编码或网络抖动造成延迟堆积。采集/编码失败只记 warn
+    /// 跳过本帧，不让平台占位错误打断会话。真实编码器接入后，这里产出合法
+    /// H.264/VP8 码流，浏览器 `ontrack` 收到轨道后由 `<video>` 原生解码渲染。
     fn spawn_pipeline_feed(
         runtime: &Arc<dyn Runtime>,
         video_track: &Arc<TrackLocalStaticSample>,
@@ -272,7 +274,7 @@ impl WebrtcSession {
     ) {
         let FeedBackends {
             mut capture,
-            mut encoder,
+            encoder,
             counters,
         } = backends;
         let track = Arc::clone(video_track);
@@ -286,6 +288,8 @@ impl WebrtcSession {
         let (chunk_tx, mut chunk_rx) = mpsc::channel::<EncodedChunk>(1);
         let counters_capture = counters.clone();
         let counters_encode = counters;
+        // 编码器跨阻塞线程共享；编码调用在阻塞线程内持锁，守卫不跨线程移交。
+        let encoder = Arc::new(Mutex::new(encoder));
 
         // 阶段一：采集 + 下采样。
         let capture_stop = stop.clone();
@@ -314,17 +318,28 @@ impl WebrtcSession {
             }
         }));
 
-        // 阶段二：编码。
+        // 阶段二：编码（软编在 tokio 阻塞线程池执行，不占普通 worker）。
         let encode_stop = stop.clone();
+        let encoder_handle = encoder.clone();
         runtime.spawn(Box::pin(async move {
             while !encode_stop.load(Ordering::Relaxed) {
                 let Some(frame) = frame_rx.recv().await else {
                     break;
                 };
-                let chunk = match encoder.encode(&frame) {
-                    Ok(chunk) => chunk,
-                    Err(e) => {
+                let enc = encoder_handle.clone();
+                let join = tokio::task::spawn_blocking(move || {
+                    let mut guard = enc.lock().map_err(|e| PulsarError::Io(e.to_string()))?;
+                    guard.encode(&frame)
+                })
+                .await;
+                let chunk = match join {
+                    Ok(Ok(chunk)) => chunk,
+                    Ok(Err(e)) => {
                         tracing::warn!(%e, "编码失败，跳过本帧");
+                        continue;
+                    }
+                    Err(e) => {
+                        tracing::warn!(%e, "编码阻塞任务被取消，跳过本帧");
                         continue;
                     }
                 };
