@@ -12,7 +12,7 @@ pub mod session;
 pub mod signaling;
 pub mod webrtc;
 
-pub use config::{AgentConfig, ListenAddr};
+pub use config::{AgentConfig, EncoderKind, ListenAddr};
 pub use gui_state::SharedState;
 pub use input_channel::InputIngestor;
 pub use runtime::{Runtime, SessionState};

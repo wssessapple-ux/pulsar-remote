@@ -59,6 +59,10 @@ impl EncodeBackend for MockEncode {
     fn preferred_codec(&self) -> VideoCodec {
         self.codec
     }
+
+    fn backend_label(&self) -> &'static str {
+        "mock 占位码流"
+    }
 }
 
 impl MockEncode {

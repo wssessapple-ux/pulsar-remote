@@ -10,6 +10,7 @@
 
 use pulsar_shared::{InputEvent, PulsarError, SessionConfig, VideoCodec};
 
+use crate::config::EncoderKind;
 use crate::mock::{MockCapture, MockEncode, MockInput};
 
 /// 一帧原始画面。
@@ -43,6 +44,8 @@ pub trait EncodeBackend: Send {
     fn encode(&mut self, frame: &Frame) -> Result<EncodedChunk, PulsarError>;
     /// 该后端优先使用的编码（H.264 优先）。
     fn preferred_codec(&self) -> VideoCodec;
+    /// 后端可读名称，供日志/面板区分硬编、软编与占位后端。
+    fn backend_label(&self) -> &'static str;
 }
 
 /// 编码选型：在后端受支持的编码集合里按协商优先级挑一个。
@@ -83,6 +86,10 @@ impl EncodeBackend for UnsupportedPlatform {
     fn preferred_codec(&self) -> VideoCodec {
         VideoCodec::H264
     }
+
+    fn backend_label(&self) -> &'static str {
+        "未实现编码器"
+    }
 }
 
 impl InputBackend for UnsupportedPlatform {
@@ -116,23 +123,46 @@ pub fn default_capture(mock_source: bool) -> Box<dyn CaptureBackend> {
     }
 }
 
-/// 编码后端选择：`mock_source` 为真时用模拟码流，否则按目标平台选真实后端。
+/// 编码后端选择：`mock_source` 为真时用模拟码流，否则按 [`EncoderKind`] 策略选真实后端。
 ///
-/// Windows / Linux 非 mock 复用 OpenH264 软编 H.264；初始化失败回退占位编码器，
-/// 不让会话在启动时崩。macOS 编码后端仍为占位，待对应平台里程碑接入。
+/// 硬编优先时先尝试平台硬件编码器；不可用按策略决定是否回落 OpenH264 软编，
+/// 软编初始化再失败回退占位编码器，不让会话在启动时崩。
 pub fn default_encode(
     mock_source: bool,
     session: &SessionConfig,
     encoder_threads: u32,
+    kind: EncoderKind,
 ) -> Box<dyn EncodeBackend> {
     if mock_source {
-        Box::new(MockEncode::default())
-    } else {
-        match std::env::consts::OS {
-            "windows" | "linux" => soft_encoder(session, encoder_threads),
-            "macos" => Box::new(macos::MacosEncode),
-            _ => Box::new(UnsupportedPlatform),
-        }
+        return Box::new(MockEncode::default());
+    }
+
+    match kind {
+        EncoderKind::Soft => soft_encoder(session, encoder_threads),
+        EncoderKind::Hardware => match hardware_encoder(session) {
+            Ok(hw) => hw,
+            Err(e) => {
+                tracing::warn!(%e, "硬件编码器不可用，强制策略下不回落软编");
+                Box::new(UnsupportedPlatform)
+            }
+        },
+        EncoderKind::Auto => match hardware_encoder(session) {
+            Ok(hw) => hw,
+            Err(e) => {
+                tracing::debug!(%e, "硬件编码器不可用，回落 OpenH264 软编");
+                soft_encoder(session, encoder_threads)
+            }
+        },
+    }
+}
+
+/// 尝试构造平台硬件编码器；当前仅 Windows Media Foundation 预留了占位类型，
+/// 其余平台与未接入后端一律返回错误，由上层策略决定是否回落软编。
+fn hardware_encoder(session: &SessionConfig) -> Result<Box<dyn EncodeBackend>, PulsarError> {
+    match std::env::consts::OS {
+        "windows" => win::MfH264Encoder::new(session)
+            .map(|encoder| Box::new(encoder) as Box<dyn EncodeBackend>),
+        other => Err(PulsarError::Platform(format!("{other} 暂无硬件编码器后端"))),
     }
 }
 

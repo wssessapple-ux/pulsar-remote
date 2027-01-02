@@ -9,8 +9,8 @@
 //!
 //! 已知边界：UAC 提权桌面、锁屏界面 GDI 抓不到；多显示器与高分屏坐标映射后续补。
 
-use super::{CaptureBackend, Frame, InputBackend};
-use pulsar_shared::{InputEvent, PulsarError};
+use super::{CaptureBackend, EncodeBackend, EncodedChunk, Frame, InputBackend};
+use pulsar_shared::{InputEvent, PulsarError, SessionConfig, VideoCodec};
 
 #[cfg(target_os = "windows")]
 use std::sync::Mutex;
@@ -458,6 +458,38 @@ impl CaptureBackend for WindowsCapture {
         Err(PulsarError::Platform(
             "Windows 采集后端仅在 Windows 目标可用".to_string(),
         ))
+    }
+}
+
+/// Windows Media Foundation H.264 硬件编码器。
+///
+/// H1 切片仅预留类型与 trait 接缝；MFT 初始化、帧提交与码流取回的 FFI 在 H2 落地。
+/// 构造当前返回未接入，`Auto` 策略会回落 OpenH264 软编。
+#[derive(Default)]
+pub struct MfH264Encoder;
+
+impl MfH264Encoder {
+    pub fn new(_session: &SessionConfig) -> Result<Self, PulsarError> {
+        // TODO(H2): 初始化 COM、枚举 MF H.264 编码器 MFT，按分辨率/帧率/码率/GOP 配置低延迟编码。
+        Err(PulsarError::Platform(
+            "Media Foundation H.264 编码器尚未接入（H2 切片）".to_string(),
+        ))
+    }
+}
+
+impl EncodeBackend for MfH264Encoder {
+    fn encode(&mut self, _frame: &Frame) -> Result<EncodedChunk, PulsarError> {
+        Err(PulsarError::Platform(
+            "Media Foundation 编码器未接入".to_string(),
+        ))
+    }
+
+    fn preferred_codec(&self) -> VideoCodec {
+        VideoCodec::H264
+    }
+
+    fn backend_label(&self) -> &'static str {
+        "Media Foundation 硬编"
     }
 }
 

@@ -8,6 +8,7 @@ use std::time::Duration;
 use pulsar_broker::SignalingHub;
 use pulsar_shared::{IdentityFingerprint, PairingCode, Role, SessionConfig};
 
+use crate::config::EncoderKind;
 use crate::runtime::SessionState;
 use crate::{AgentConfig, AgentSession, BrokerConnection, SharedState};
 
@@ -22,6 +23,8 @@ pub struct RunnerConfig {
     pub session: SessionConfig,
     /// 编码器线程数。
     pub encoder_threads: u32,
+    /// 编码器选择策略。
+    pub encoder_kind: EncoderKind,
 }
 
 /// 把 `ws://host:port` 解析成绑定用 SocketAddr。
@@ -89,6 +92,7 @@ pub async fn run_session(shared: SharedState, cfg: RunnerConfig) {
         mock_source: cfg.mock_source,
         session: cfg.session.clone(),
         encoder_threads: cfg.encoder_threads,
+        encoder_kind: cfg.encoder_kind,
         ..Default::default()
     };
 
@@ -106,6 +110,10 @@ pub async fn run_session(shared: SharedState, cfg: RunnerConfig) {
     // TODO: 临时本机指纹；TOFU 长期身份密钥与指纹生成在安全切片落地。
     let fingerprint = IdentityFingerprint::new("agent-local".to_string());
     let mut session = AgentSession::new(config, fingerprint);
+    {
+        let mut s = shared.lock().unwrap();
+        s.backend_label = session.encoder_label().to_string();
+    }
 
     // 会话运行期间，定时把后台任务累积的计数快照写回共享状态，供 GUI 面板刷新。
     let counters = session.counters();

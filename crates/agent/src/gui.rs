@@ -8,6 +8,7 @@ use std::time::Duration;
 use eframe::egui;
 use pulsar_shared::{FrameRate, PairingCode};
 
+use crate::config::EncoderKind;
 use crate::gui_state::GuiState;
 use crate::runner::{run_session, RunnerConfig};
 use crate::runtime::SessionState;
@@ -104,6 +105,7 @@ impl PulsarApp {
                 start_broker: s.start_broker,
                 session,
                 encoder_threads,
+                encoder_kind: s.encoder_kind,
             }
         };
         let shared = self.shared.clone();
@@ -196,6 +198,24 @@ impl eframe::App for PulsarApp {
                             ui.label("编码线程");
                             ui.add(egui::Slider::new(&mut s.encoder_threads, 1..=4).integer());
                         });
+                        ui.horizontal(|ui| {
+                            ui.label("编码器");
+                            egui::ComboBox::from_id_source("encoder_kind")
+                                .selected_text(s.encoder_kind.label())
+                                .show_ui(ui, |ui| {
+                                    for kind in [
+                                        EncoderKind::Auto,
+                                        EncoderKind::Hardware,
+                                        EncoderKind::Soft,
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut s.encoder_kind,
+                                            kind,
+                                            kind.label(),
+                                        );
+                                    }
+                                });
+                        });
                     });
                 });
             }
@@ -221,6 +241,9 @@ impl eframe::App for PulsarApp {
                 snap.session.fps.as_fps(),
                 snap.session.codec.label()
             ));
+            if !snap.backend_label.is_empty() {
+                ui.label(format!("编码器：{}", snap.backend_label));
+            }
             ui.label(format!(
                 "采集 {} / 编码 {} / 注入 {}",
                 snap.frames_captured, snap.frames_encoded, snap.events_injected

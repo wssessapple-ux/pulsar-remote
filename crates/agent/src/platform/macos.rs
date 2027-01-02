@@ -26,6 +26,10 @@ impl EncodeBackend for MacosEncode {
     fn preferred_codec(&self) -> VideoCodec {
         VideoCodec::H264
     }
+
+    fn backend_label(&self) -> &'static str {
+        "macOS 占位编码器"
+    }
 }
 
 #[derive(Default)]

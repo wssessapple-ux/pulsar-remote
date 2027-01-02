@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use pulsar_shared::SessionConfig;
 
+use crate::config::EncoderKind;
 use crate::runtime::SessionState;
 
 /// 面板最多保留的日志条数，避免长时间运行撑大内存。
@@ -38,6 +39,10 @@ pub struct GuiState {
     pub session: SessionConfig,
     /// 编码器线程数。
     pub encoder_threads: u32,
+    /// 编码器选择策略。
+    pub encoder_kind: EncoderKind,
+    /// 实际生效的编码器后端名（会话建立后回填）。
+    pub backend_label: String,
     /// 采集 / 编码 / 注入计数。
     pub frames_captured: u64,
     pub frames_encoded: u64,
@@ -62,6 +67,8 @@ impl Default for GuiState {
             fingerprint: "agent-local".to_string(),
             session: SessionConfig::default(),
             encoder_threads: 1,
+            encoder_kind: EncoderKind::default(),
+            backend_label: String::new(),
             frames_captured: 0,
             frames_encoded: 0,
             events_injected: 0,

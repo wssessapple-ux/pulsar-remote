@@ -121,4 +121,8 @@ impl EncodeBackend for OpenH264Encoder {
     fn preferred_codec(&self) -> VideoCodec {
         VideoCodec::H264
     }
+
+    fn backend_label(&self) -> &'static str {
+        "OpenH264 软编"
+    }
 }

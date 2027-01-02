@@ -23,6 +23,8 @@ pub struct AgentSession {
     counters: Arc<AgentCounters>,
     webrtc: Option<WebrtcSession>,
     ice_rx: Option<mpsc::Receiver<String>>,
+    /// 实际生效的编码器后端名（硬编/软编/占位），供日志与面板上报。
+    encoder_label: String,
 }
 
 impl AgentSession {
@@ -40,12 +42,18 @@ impl AgentSession {
             counters,
             webrtc: None,
             ice_rx: None,
+            encoder_label: String::new(),
         }
     }
 
     /// 取共享计数句柄，供运行期刷新任务快照到 GUI 状态。
     pub fn counters(&self) -> Arc<AgentCounters> {
         self.counters.clone()
+    }
+
+    /// 实际生效的编码器后端名（硬编/软编/占位）。
+    pub fn encoder_label(&self) -> &str {
+        &self.encoder_label
     }
 
     /// 阻塞运行直到挂断、报错或连接关闭。
@@ -146,7 +154,9 @@ impl AgentSession {
             self.config.mock_source,
             &self.config.session,
             self.config.encoder_threads,
+            self.config.encoder_kind,
         );
+        self.encoder_label = encoder.backend_label().to_string();
         let session = WebrtcSession::new(
             self.ingestor.clone(),
             ice_tx,

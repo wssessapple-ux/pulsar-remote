@@ -5,7 +5,7 @@
 //! Windows / Linux / macOS 各自实现。
 
 use pulsar_agent::gui;
-use pulsar_agent::{AgentConfig, AgentSession, BrokerConnection, Runtime};
+use pulsar_agent::{AgentConfig, AgentSession, BrokerConnection, EncoderKind, Runtime};
 use pulsar_shared::{IdentityFingerprint, PairingCode, Role};
 use tracing::Level;
 
@@ -65,6 +65,10 @@ async fn run_headless() {
     // PULSAR_MOCK=0/false 时关闭模拟源，接入本机真实采集/注入后端；默认开 mock。
     if let Ok(mock) = std::env::var("PULSAR_MOCK") {
         config.mock_source = mock != "0" && mock != "false";
+    }
+    // PULSAR_ENCODER=auto|hardware|soft 选择编码器策略；未知值回落自动。
+    if let Ok(encoder) = std::env::var("PULSAR_ENCODER") {
+        config.encoder_kind = encoder.parse().unwrap_or(EncoderKind::Auto);
     }
     let mut runtime = Runtime::new();
 
