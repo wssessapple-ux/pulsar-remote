@@ -36,6 +36,8 @@ pub struct GuiState {
     pub fingerprint: String,
     /// 会话媒体参数快照。
     pub session: SessionConfig,
+    /// 编码器线程数。
+    pub encoder_threads: u32,
     /// 采集 / 编码 / 注入计数。
     pub frames_captured: u64,
     pub frames_encoded: u64,
@@ -59,6 +61,7 @@ impl Default for GuiState {
             masked: String::new(),
             fingerprint: "agent-local".to_string(),
             session: SessionConfig::default(),
+            encoder_threads: 1,
             frames_captured: 0,
             frames_encoded: 0,
             events_injected: 0,

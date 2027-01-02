@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use eframe::egui;
-use pulsar_shared::PairingCode;
+use pulsar_shared::{FrameRate, PairingCode};
 
 use crate::gui_state::GuiState;
 use crate::runner::{run_session, RunnerConfig};
@@ -45,11 +45,18 @@ impl PulsarApp {
     fn start(&mut self) {
         let cfg = {
             let s = self.shared.lock().unwrap();
+            let mut session = s.session.clone();
+            session.width = (session.width.clamp(640, 1920)) & !1;
+            session.height = (session.height.clamp(480, 1080)) & !1;
+            session.max_bitrate_kbps = session.max_bitrate_kbps.clamp(500, 8000);
+            let encoder_threads = s.encoder_threads.clamp(1, 4);
             RunnerConfig {
                 broker_url: s.broker_url.clone(),
                 code: PairingCode::generate().0,
                 mock_source: s.mock_source,
                 start_broker: s.start_broker,
+                session,
+                encoder_threads,
             }
         };
         let shared = self.shared.clone();
@@ -98,6 +105,53 @@ impl eframe::App for PulsarApp {
                 &mut self.shared.lock().unwrap().mock_source,
                 "模拟采集源（mock，不采真屏）",
             );
+
+            {
+                let mut s = self.shared.lock().unwrap();
+                ui.group(|ui| {
+                    ui.add_enabled_ui(!running, |ui| {
+                        ui.label("媒体参数");
+                        ui.horizontal(|ui| {
+                            ui.label("分辨率");
+                            ui.add(
+                                egui::Slider::new(&mut s.session.width, 640..=1920)
+                                    .step_by(2.0)
+                                    .integer(),
+                            );
+                            ui.label("×");
+                            ui.add(
+                                egui::Slider::new(&mut s.session.height, 480..=1080)
+                                    .step_by(2.0)
+                                    .integer(),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("帧率");
+                            egui::ComboBox::from_id_source("fps")
+                                .selected_text(format!("{} fps", s.session.fps.as_fps()))
+                                .show_ui(ui, |ui| {
+                                    for f in [FrameRate::Fps30, FrameRate::Fps60, FrameRate::Fps90]
+                                    {
+                                        ui.selectable_value(
+                                            &mut s.session.fps,
+                                            f,
+                                            format!("{} fps", f.as_fps()),
+                                        );
+                                    }
+                                });
+                            ui.separator();
+                            ui.label("码率");
+                            ui.add(
+                                egui::Slider::new(&mut s.session.max_bitrate_kbps, 500..=8000)
+                                    .suffix(" kbps")
+                                    .integer(),
+                            );
+                            ui.label("编码线程");
+                            ui.add(egui::Slider::new(&mut s.encoder_threads, 1..=4).integer());
+                        });
+                    });
+                });
+            }
 
             ui.horizontal(|ui| {
                 if !running && ui.button("启动被控端").clicked() {

@@ -47,6 +47,8 @@ pub struct AgentConfig {
     pub ice_servers: Vec<String>,
     /// 会话媒体参数。
     pub session: SessionConfig,
+    /// 编码器线程数（OpenH264 软编）；1 为低配取向，多核可上调。
+    pub encoder_threads: u32,
 }
 
 impl Default for AgentConfig {
@@ -57,6 +59,7 @@ impl Default for AgentConfig {
             webrtc: true,
             ice_servers: DEFAULT_STUN_URLS.iter().map(|s| s.to_string()).collect(),
             session: SessionConfig::default(),
+            encoder_threads: 1,
         }
     }
 }

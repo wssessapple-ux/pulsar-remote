@@ -29,13 +29,14 @@ pub struct OpenH264Encoder {
 }
 
 impl OpenH264Encoder {
-    /// 按目标码率（kbps）与帧率构造编码器。
+    /// 按目标码率（kbps）、帧率与编码线程数构造编码器。
     ///
-    /// 用途类型选屏幕内容实时编码（`ScreenContentRealTime`）；低复杂度、码率模式，
-    /// 单线程，避免低配机器多线程编码的内存与调度开销。GOP 取一个帧率周期，
+    /// 用途类型选屏幕内容实时编码（`ScreenContentRealTime`）；低复杂度、码率模式。
+    /// 线程数钳制在 1..=8，低配默认 1，多核可由上层上调。GOP 取一个帧率周期，
     /// 即每秒一个关键帧。
-    pub fn new(bitrate_kbps: u32, fps: u8) -> Result<Self, PulsarError> {
+    pub fn new(bitrate_kbps: u32, fps: u8, threads: u32) -> Result<Self, PulsarError> {
         let gop = fps.max(1) as u32;
+        let threads = threads.clamp(1, 8) as u16;
         let config = EncoderConfig::new()
             .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
             .max_frame_rate(FrameRate::from_hz(fps as f32))
@@ -43,7 +44,7 @@ impl OpenH264Encoder {
             .complexity(Complexity::Low)
             .rate_control_mode(RateControlMode::Bitrate)
             .intra_frame_period(IntraFramePeriod::from_num_frames(gop))
-            .num_threads(1);
+            .num_threads(threads);
 
         let api = OpenH264API::from_source();
         let encoder = Encoder::with_api_config(api, config)

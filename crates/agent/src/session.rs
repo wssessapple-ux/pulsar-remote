@@ -142,7 +142,11 @@ impl AgentSession {
     async fn start_webrtc(&mut self, conn: &mut BrokerConnection) -> Result<(), SignalClientError> {
         let (ice_tx, ice_rx) = mpsc::channel::<String>(16);
         let capture = default_capture(self.config.mock_source);
-        let encoder = default_encode(self.config.mock_source, &self.config.session);
+        let encoder = default_encode(
+            self.config.mock_source,
+            &self.config.session,
+            self.config.encoder_threads,
+        );
         let session = WebrtcSession::new(
             self.ingestor.clone(),
             ice_tx,

@@ -120,12 +120,16 @@ pub fn default_capture(mock_source: bool) -> Box<dyn CaptureBackend> {
 ///
 /// Windows / Linux 非 mock 复用 OpenH264 软编 H.264；初始化失败回退占位编码器，
 /// 不让会话在启动时崩。macOS 编码后端仍为占位，待对应平台里程碑接入。
-pub fn default_encode(mock_source: bool, session: &SessionConfig) -> Box<dyn EncodeBackend> {
+pub fn default_encode(
+    mock_source: bool,
+    session: &SessionConfig,
+    encoder_threads: u32,
+) -> Box<dyn EncodeBackend> {
     if mock_source {
         Box::new(MockEncode::default())
     } else {
         match std::env::consts::OS {
-            "windows" | "linux" => soft_encoder(session),
+            "windows" | "linux" => soft_encoder(session, encoder_threads),
             "macos" => Box::new(macos::MacosEncode),
             _ => Box::new(UnsupportedPlatform),
         }
@@ -133,8 +137,12 @@ pub fn default_encode(mock_source: bool, session: &SessionConfig) -> Box<dyn Enc
 }
 
 /// OpenH264 软编后端构造；初始化失败回退占位编码器。
-fn soft_encoder(session: &SessionConfig) -> Box<dyn EncodeBackend> {
-    match openh264::OpenH264Encoder::new(session.max_bitrate_kbps, session.fps.as_fps()) {
+fn soft_encoder(session: &SessionConfig, encoder_threads: u32) -> Box<dyn EncodeBackend> {
+    match openh264::OpenH264Encoder::new(
+        session.max_bitrate_kbps,
+        session.fps.as_fps(),
+        encoder_threads,
+    ) {
         Ok(encoder) => Box::new(encoder),
         Err(e) => {
             tracing::warn!(%e, "OpenH264 初始化失败，回退占位编码器");

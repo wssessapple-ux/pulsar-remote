@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pulsar_broker::SignalingHub;
-use pulsar_shared::{IdentityFingerprint, PairingCode, Role};
+use pulsar_shared::{IdentityFingerprint, PairingCode, Role, SessionConfig};
 
 use crate::runtime::SessionState;
 use crate::{AgentConfig, AgentSession, BrokerConnection, SharedState};
@@ -18,6 +18,10 @@ pub struct RunnerConfig {
     pub code: String,
     pub mock_source: bool,
     pub start_broker: bool,
+    /// GUI 选定的会话媒体参数（分辨率/帧率/码率）。
+    pub session: SessionConfig,
+    /// 编码器线程数。
+    pub encoder_threads: u32,
 }
 
 /// 把 `ws://host:port` 解析成绑定用 SocketAddr。
@@ -46,8 +50,14 @@ pub async fn run_session(shared: SharedState, cfg: RunnerConfig) {
         s.code = cfg.code.clone();
         s.masked = PairingCode(cfg.code.clone()).masked();
         s.push_log(format!(
-            "启动被控端：Broker={}，模拟源={}",
-            cfg.broker_url, cfg.mock_source
+            "启动被控端：Broker={}，模拟源={}，会话={}×{}@{}fps，码率={}kbps，编码线程={}",
+            cfg.broker_url,
+            cfg.mock_source,
+            cfg.session.width,
+            cfg.session.height,
+            cfg.session.fps.as_fps(),
+            cfg.session.max_bitrate_kbps,
+            cfg.encoder_threads
         ));
     }
 
@@ -77,6 +87,8 @@ pub async fn run_session(shared: SharedState, cfg: RunnerConfig) {
 
     let config = AgentConfig {
         mock_source: cfg.mock_source,
+        session: cfg.session.clone(),
+        encoder_threads: cfg.encoder_threads,
         ..Default::default()
     };
 
