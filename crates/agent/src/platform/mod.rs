@@ -5,8 +5,9 @@
 //!
 //! 编码器选型：`EncodeBackend` 是编码后端抽象，具体实现可挂软编（开源 H.264/VP8）
 //! 或硬件编（NVENC / VA-API / VideoToolbox / Media Foundation）。选型策略在
-//! [`select_codec`] 与各平台后端的 `preferred_codec` 上落地；当前 Windows/Linux
-//! 复用 OpenH264 软编 H.264，硬件编码留待后续平台里程碑。
+//! [`select_codec`] 与各平台后端的 `preferred_codec` 上落地；当前 Windows 已接
+//! Media Foundation H.264 硬编（枚举不到再回落本机软件 MFT），Linux/macOS 暂用
+//! OpenH264 软编兜底，其他平台硬编留待后续里程碑。
 
 use pulsar_shared::{InputEvent, PulsarError, SessionConfig, VideoCodec};
 
