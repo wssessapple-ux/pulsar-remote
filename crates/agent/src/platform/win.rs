@@ -323,7 +323,7 @@ mod imp {
 
     /// 把画面绝对坐标映射成 SendInput 归一化绝对坐标（0..65535）。
     fn absolute(x: u32, y: u32, w: i32, h: i32) -> (i32, i32) {
-        let w = w.max(1) as u32;
+        let w = w.max(1) as u3;
         let h = h.max(1) as u32;
         let nx = (x as u64 * 65535 / w as u64) as i32;
         let ny = (y as u64 * 65535 / h as u64) as i32;
@@ -354,7 +354,7 @@ mod imp {
                 let (down_flag, up_flag) = match button {
                     MouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
                     MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
-                    MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+                    MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MIDDLEUP),
                 };
                 let flag = if down { down_flag } else { up_flag };
                 let (nx, ny) = absolute(*x, *y, screen_w, screen_h);
@@ -442,13 +442,14 @@ mod mf {
     use windows::Win32::Media::MediaFoundation::{
         CODECAPI_AVEncCommonRealTime, CODECAPI_AVEncNumWorkerThreads,
         CODECAPI_AVEncVideoMaxKeyframeDistance, IMFActivate, IMFMediaBuffer, IMFSample,
-        IMFTransform, MFCreateAlignedMemoryBuffer, MFCreateMediaType, MFCreateSample,
+       IMFTransform, MFCreateAlignedMemoryBuffer, MFCreateMediaType, MFCreateSample,
         MFMediaType_Video, MFShutdown, MFStartup, MFTEnumEx, MFVideoFormat_H264,
-        MFVideoFormat_NV12, MFSTARTUP_FULL, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE,
-        MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
-        MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER, MFT_REGISTER_TYPE_INFO,
-        MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-        MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_VERSION,
+        MFVideoFormat_NV12, MFSTARTUP_FULL, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG,
+        MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_LOCALMFT, MFT_ENUM_FLAG_SYNCMFT,
+        MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM,
+        MFT_OUTPUT_DATA_BUFFER, MFT_REGISTER_TYPE_INFO, MF_E_TRANSFORM_NEED_MORE_INPUT,
+        MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+        MF_VERSION,
     };
     use windows::Win32::System::Com::{
         CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
@@ -486,7 +487,7 @@ mod mf {
                 CoInitializeEx(None, COINIT_MULTITHREADED).map_err(map_err)?;
 
                 let w = session.width & !1;
-                let h = session.height & !1;
+                let h = session.height & !;
                 if w == 0 || h == 0 {
                     return Err(PulsarError::Platform("MF 编码器输入尺寸为 0".to_string()));
                 }
@@ -557,18 +558,18 @@ mod mf {
 
                 let mut out_bytes = Vec::new();
                 loop {
-                    let mut out = MFT_OUTPUT_DATA_BUFFER {
+                    let mut outputs = [MFT_OUTPUT_DATA_BUFFER {
                         dwStreamID: 0,
                         pSample: ManuallyDrop::new(None),
                         dwStatus: 0,
                         pEvents: ManuallyDrop::new(None),
-                    };
+                    }];
                     match self
                         .transform
-                        .ProcessOutput(0, &mut [out], std::ptr::null_mut())
+                        .ProcessOutput(0, &mut outputs, std::ptr::null_mut())
                     {
                         Ok(()) => {
-                            let Some(out_sample) = out.pSample.take() else {
+                            let Some(out_sample) = outputs[0].pSample.take() else {
                                 break;
                             };
                             read_sample(&out_sample, &mut out_bytes)?;
@@ -614,13 +615,13 @@ mod mf {
                     &mut count,
                 )
                 .map_err(map_err)?;
-                if activates.is_null() || count == 0 {
+                if activates.is_null() || count ==  {
                     continue;
                 }
 
                 let mut picked: Option<IMFTransform> = None;
                 for i in 0..count {
-                    let slot = &mut *activates.add(i);
+                    let slot = &mut *activates.add(i as usize);
                     if let Some(activate) = slot.take() {
                         if let Ok(transform) = activate.ActivateObject::<IMFTransform>() {
                             picked = Some(transform);
@@ -628,7 +629,7 @@ mod mf {
                         }
                     }
                 }
-                CoTaskMemFree(activates as *mut std::ffi::c_void);
+                CoTaskMemFree(Some(activates as *const std::ffi::c_void));
                 if let Some(transform) = picked {
                     return Ok(transform);
                 }
@@ -733,11 +734,11 @@ mod mf {
         for y in 0..h {
             for x in 0..w {
                 let off = y * src_stride + x * 4;
-                let r = frame.data[off] as f32;
+                let r = frame.data[off] as f3;
                 let g = frame.data[off + 1] as f32;
                 let b = frame.data[off + 2] as f32;
-                let y = 16.0 + (65.481 * r + 128.553 * g + 24.966 * b) / 255.0;
-                y_plane[y * w + x] = y.clamp(16.0, 235.0).round() as u8;
+                let luma = 16.0 + (65.481 * r + 128.553 * g + 24.966 * b) / 255.0;
+                y_plane[y * w + x] = luma.clamp(16.0, 235.0).round() as u8;
             }
         }
 
