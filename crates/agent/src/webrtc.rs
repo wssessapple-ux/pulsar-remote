@@ -32,7 +32,7 @@ use webrtc::runtime::{default_runtime, Runtime};
 
 use crate::input_channel::InputIngestor;
 use crate::platform::scale::scale_rgba;
-use crate::platform::{CaptureBackend, EncodeBackend};
+use crate::platform::{CaptureBackend, EncodeBackend, EncodedChunk, Frame};
 use crate::runtime::AgentCounters;
 
 /// WebRTC 会话错误。
@@ -250,14 +250,17 @@ impl WebrtcSession {
         Ok((video_track, ssrc, payload_type))
     }
 
-    /// 采集 → 编码 → 写轨道的后台任务。
+    /// 采集 → 编码 → 写轨道的后台流水线（三段异步，各自独立任务）。
     ///
-    /// 按帧率循环：采集一帧 → 交编码后端编码 → 把编码块作为样本写入轨道。
-    /// 采集/编码失败只记 warn 跳过本帧，不让平台占位错误打断会话。真实编码器接入后，
-    /// 这里产出合法 H.264/VP8 码流，浏览器 `ontrack` 收到轨道后由 `<video>` 原生解码渲染。
+    /// 拆成三个阶段经有界 mpsc 串联：
+    /// 1. 采集任务按帧率抓帧、下采样，送编码通道；
+    /// 2. 编码任务取帧编码，送写轨道通道；
+    /// 3. 写轨道任务取编码块写本地视频轨道。
     ///
-    /// TODO(异步编码器): 采集/编码当前是同步调用，会阻塞本后台任务；后续编码器接入
-    /// 时把编码产物走异步通道（mpsc）回写，避免编码耗时拖慢采集节拍。
+    /// 通道容量取 1，满了就 `try_send` 丢弃当前帧、不阻塞上游——实时桌面只保留
+    /// 最新帧，避免编码或网络抖动造成延迟堆积。采集/编码失败只记 warn 跳过本帧，
+    /// 不让平台占位错误打断会话。真实编码器接入后，这里产出合法 H.264/VP8 码流，
+    /// 浏览器 `ontrack` 收到轨道后由 `<video>` 原生解码渲染。
     fn spawn_pipeline_feed(
         runtime: &Arc<dyn Runtime>,
         video_track: &Arc<TrackLocalStaticSample>,
@@ -279,12 +282,18 @@ impl WebrtcSession {
         let target_w = session.width;
         let target_h = session.height;
 
+        let (frame_tx, mut frame_rx) = mpsc::channel::<Frame>(1);
+        let (chunk_tx, mut chunk_rx) = mpsc::channel::<EncodedChunk>(1);
+        let counters_capture = counters.clone();
+        let counters_encode = counters;
+
+        // 阶段一：采集 + 下采样。
+        let capture_stop = stop.clone();
         runtime.spawn(Box::pin(async move {
             let mut tick = tokio::time::interval(frame_duration);
-            let mut packet_ts: u32 = 0;
             loop {
                 tick.tick().await;
-                if stop.load(Ordering::Relaxed) {
+                if capture_stop.load(Ordering::Relaxed) {
                     break;
                 }
                 let frame = match capture.capture_frame() {
@@ -294,10 +303,24 @@ impl WebrtcSession {
                         continue;
                     }
                 };
-                counters.record_capture();
+                counters_capture.record_capture();
                 // 采集按原生分辨率抓帧，先缩到会话协商分辨率再交给编码器，
                 // 避免软编在低配机上按整屏像素量编码。
                 let frame = scale_rgba(&frame, target_w, target_h);
+                // 编码通道满说明编码器跟不上，丢弃本帧保最新，不阻塞采集节拍。
+                if frame_tx.try_send(frame).is_err() {
+                    tracing::debug!("编码通道已满，丢弃一帧");
+                }
+            }
+        }));
+
+        // 阶段二：编码。
+        let encode_stop = stop.clone();
+        runtime.spawn(Box::pin(async move {
+            while !encode_stop.load(Ordering::Relaxed) {
+                let Some(frame) = frame_rx.recv().await else {
+                    break;
+                };
                 let chunk = match encoder.encode(&frame) {
                     Ok(chunk) => chunk,
                     Err(e) => {
@@ -305,7 +328,22 @@ impl WebrtcSession {
                         continue;
                     }
                 };
-                counters.record_encode();
+                counters_encode.record_encode();
+                // 写轨道通道满说明网络发送跟不上，丢弃本帧保最新。
+                if chunk_tx.try_send(chunk).is_err() {
+                    tracing::debug!("写轨道通道已满，丢弃一帧");
+                }
+            }
+        }));
+
+        // 阶段三：写本地视频轨道。
+        let writer_stop = stop.clone();
+        runtime.spawn(Box::pin(async move {
+            let mut packet_ts: u32 = 0;
+            while !writer_stop.load(Ordering::Relaxed) {
+                let Some(chunk) = chunk_rx.recv().await else {
+                    break;
+                };
                 let sample = Sample {
                     data: Bytes::from(chunk.bytes),
                     timestamp: Instant::now(),
